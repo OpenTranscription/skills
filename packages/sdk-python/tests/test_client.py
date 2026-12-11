@@ -82,6 +82,47 @@ class TestTranscribe:
             "language": "en",
         }
 
+    @pytest.mark.parametrize(
+        ("error", "failures", "waits", "succeeds"),
+        [
+            ("audio_inspection_unavailable", 1, [0.5], True),
+            ("audio_inspection_unavailable", 3, [0.5, 1.0], False),
+            ("service_unavailable", 1, [], False),
+        ],
+    )
+    @respx.mock
+    def test_create_retry_reuses_the_upload(
+        self, audio, error: str, failures: int, waits: list[float], succeeds: bool
+    ) -> None:
+        slept: list[float] = []
+        uploads = upload_route()
+        put = put_route()
+        create = respx.post(f"{BASE}/api/v1/transcriptions").mock(
+            side_effect=[
+                httpx.Response(503, json={"error": error}) for _ in range(failures)
+            ]
+            + [httpx.Response(200, json=CREATED)]
+        )
+
+        ot = client(sleep=slept.append)
+        if succeeds:
+            assert ot.transcribe(audio, model="auto/best") == CREATED
+        else:
+            with pytest.raises(ApiError, match=error) as caught:
+                ot.transcribe(audio, model="auto/best")
+            assert caught.value.status == 503
+            assert caught.value.code is None
+            assert caught.value.payment is None
+
+        assert slept == waits
+        assert uploads.call_count == put.call_count == 1
+        assert create.call_count == len(waits) + 1
+        for call in create.calls:
+            assert json.loads(call.request.read()) == {
+                "file_path": "org-1/interview.mp3",
+                "model": "auto/best",
+            }
+
     @respx.mock
     def test_never_sends_the_api_key_to_the_storage_host(self, audio) -> None:
         # The upload URL is already signed. Attaching the key would hand a live
@@ -303,8 +344,7 @@ class TestWaitForJob:
         with pytest.raises(JobFailedError) as caught:
             client().wait_for_job("job-1", poll_interval=0.01)
 
-        # The request succeeded, so retrying it is pointless. The code is what
-        # tells a caller to re-encode rather than to try again.
+        # This particular code tells a caller to re-encode the audio.
         assert caught.value.code == "invalid_audio"
         assert caught.value.job["id"] == "job-1"
 
@@ -325,13 +365,22 @@ class TestReads:
     @respx.mock
     def test_list_models_reaches_through_the_extra_envelope_level(self) -> None:
         # The models payload nests one level deeper than the other list routes.
+        model = {
+            "id": "openai/whisper-large-v3",
+            "provider": {"id": "provider-1", "name": "OpenAI", "data_retention": "30d"},
+            "pricing": {
+                "cost_per_second": 0.2,
+                "currency": "credits",
+                "realtime_cost_per_second": 0.3,
+                "multilingual_cost_per_second": None,
+                "realtime_multilingual_cost_per_second": 0.4,
+            },
+        }
         respx.get(f"{BASE}/api/v1/models").mock(
-            return_value=httpx.Response(
-                200, json={"data": {"models": [{"id": "openai/whisper-large-v3"}]}}
-            )
+            return_value=httpx.Response(200, json={"data": {"models": [model]}})
         )
 
-        assert client().list_models()[0]["id"] == "openai/whisper-large-v3"
+        assert client().list_models() == [model]
 
     @respx.mock
     def test_list_jobs_returns_an_empty_list_rather_than_none(self) -> None:

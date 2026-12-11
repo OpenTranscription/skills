@@ -737,6 +737,7 @@ export interface components {
              *     | Code | Meaning | Recommended action |
              *     |------|---------|--------------------|
              *     | `service_unavailable` | Platform funding issue, transient | Retry after a few minutes |
+             *     | `rate_limited` | The provider rate-limited the request until retries ran out | Wait a moment and retry, or choose another model |
              *     | `transcription_failed` | Provider returned a non-retryable error | Try a different model or audio file |
              *     | `model_not_found` | Selected model is unavailable or inactive | Choose another model |
              *     | `insufficient_credits` | Not enough credits for the operation | Top up the account |
@@ -799,6 +800,7 @@ export interface components {
              *     | Code | Meaning | Recommended action |
              *     |------|---------|--------------------|
              *     | `service_unavailable` | Platform funding issue, transient | Retry after a few minutes |
+             *     | `rate_limited` | The provider rate-limited the request until retries ran out | Wait a moment and retry, or choose another model |
              *     | `transcription_failed` | Provider returned a non-retryable error | Try a different model or audio file |
              *     | `model_not_found` | Selected model is unavailable or inactive | Choose another model |
              *     | `insufficient_credits` | Not enough credits for the operation | Top up the account |
@@ -825,6 +827,7 @@ export interface components {
              *     | `billable` | `boolean` | `false` for `empty`/`sparse` (not charged, reservation released); `true` for `language_mismatch` (charged normally — the signal is weaker, so it warns without refusing the charge) |
              *     | `reasonCode` | `string \| null` | One of `empty_transcript`, `low_word_density`, `language_undetermined`, `language_not_supported`, `low_confidence` |
              *     | `wordsPerMinute` | `number \| null` | Set for the `sparse` tier |
+             *     | `languagePinned` | `boolean` (optional) | For sparse results, `true` means the request pinned a language; `false` means no language was pinned. Absent on older jobs. |
              *     | `detectedLanguage` | `string \| null` | Set for the `language_mismatch` tier (BCP-47 primary subtag, or `und`) |
              *     | `confidence` | `number \| null` | Overall transcript confidence, when the `language_mismatch` tier used it as a signal |
              *
@@ -905,13 +908,33 @@ export interface components {
             id: string;
             /** @description Provider display name (e.g. `OpenAI`, `Deepgram`). */
             name: string;
+            /**
+             * @description none: no retention; 30d: 30 days; custom: provider-specific period; unpublished: provider has not published a retention period. Null means no value recorded.
+             * @enum {string|null}
+             */
+            data_retention?: "none" | "30d" | "custom" | "unpublished" | null;
         };
         ModelPricing: {
             /**
              * Format: float
-             * @description Cost in credits per second of audio. Multiply by 60 to get credits per minute.
+             * @description Base batch, one-language cost in credits per second of audio. Multiply by 60 to get credits per minute.
              */
             cost_per_second: number;
+            /**
+             * Format: float
+             * @description Realtime one-language cost in credits per second; null falls back to cost_per_second.
+             */
+            realtime_cost_per_second?: number | null;
+            /**
+             * Format: float
+             * @description Batch code-switching cost in credits per second; null falls back to cost_per_second.
+             */
+            multilingual_cost_per_second?: number | null;
+            /**
+             * Format: float
+             * @description Realtime code-switching cost in credits per second; null falls back to realtime_cost_per_second then cost_per_second.
+             */
+            realtime_multilingual_cost_per_second?: number | null;
             /**
              * @description Always `credits`. 1 credit = $0.01 USD.
              * @enum {string}
@@ -1281,6 +1304,7 @@ export interface components {
          *     - `invalid_model_in_chain` — one or more `models[]` entries are not valid, active model IDs.
          *     - `org_config_invalid` — the org's stored routing preferences failed schema validation on read; request is failed closed. Contact support or an org admin to reset preferences.
          *     - `model_capacity_exceeded` — the audio exceeds the chosen model's documented capacity. The response carries `limit` (`max_file_size` or `max_duration_seconds`), `model_id`, `limit_value` in the same units `/v1/models` publishes for that field (BYTES for size, seconds for duration), and an English `detail`. Size is checked against the stored object; duration only against the `duration` you declared, so omitting `duration` skips that check and defers the failure to the provider. `auto/*` routes around an over-capacity model instead of failing.
+         *     - `unsupported_audio_format` — stored audio bytes are incompatible with the named model (or a `models[]` fallback). The response includes `model_id` and detected `format`; refusal happens before any credit or trial hold. `auto/*` removes incompatible candidates before choosing a model or fallbacks.
          */
         BadRequest: {
             headers: {
@@ -1506,7 +1530,7 @@ export interface operations {
             402: components["responses"]["PaymentRequired"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
-            /** @description No models match the routing constraints. Returned when using `router` and all candidate models are filtered out by language, feature, or provider constraints. The `suggestions` array lists near-miss models with the specific constraint that excluded them. */
+            /** @description No models match the routing constraints. Returned when using `router` and all candidate models are filtered out by language, feature, audio format, or provider constraints. The `suggestions` array lists near-miss models with the specific constraint that excluded them. */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -1544,6 +1568,20 @@ export interface operations {
             };
             429: components["responses"]["RateLimited"];
             500: components["responses"]["InternalError"];
+            /** @description The stored audio header could not be verified. Retry the request; no job or credit hold was created. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": "audio_inspection_unavailable"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
     getTranscription: {
@@ -1892,9 +1930,9 @@ export interface operations {
                 capabilities?: string;
                 /** @description Comma-separated badge types to filter by. Any matching badge qualifies the model. */
                 badge?: string;
-                /** @description Minimum `cost_per_second` (inclusive). */
+                /** @description Minimum mode-specific cost in credits per second (inclusive). Realtime mode uses realtime pricing where available. */
                 min_price?: number;
-                /** @description Maximum `cost_per_second` (inclusive). */
+                /** @description Maximum mode-specific cost in credits per second (inclusive). Realtime mode uses realtime pricing where available. */
                 max_price?: number;
             };
             header?: never;

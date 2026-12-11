@@ -17,6 +17,7 @@ from typing import Any
 import httpx
 
 from ._core import (
+    AUDIO_INSPECTION_RETRY_DELAYS,
     DEFAULT_POLL_INTERVAL,
     NOT_GIVEN,
     RATE_LIMIT_RETRIES,
@@ -27,6 +28,7 @@ from ._core import (
     api_error,
     build_request,
     content_type_for,
+    error_body,
     job_or_raise,
     normalize_base_url,
     resolve_file,
@@ -100,9 +102,18 @@ class AsyncOpenTranscription:
 
     # -- transport ---------------------------------------------------------
 
-    async def _api(self, method: str, path: str, **kwargs: Any) -> dict[str, Any]:
+    async def _api(
+        self,
+        method: str,
+        path: str,
+        *,
+        retry_audio_inspection: bool = False,
+        **kwargs: Any,
+    ) -> dict[str, Any]:
         """See `OpenTranscription._api`: same rule, awaited."""
-        for attempt in range(RATE_LIMIT_RETRIES + 1):
+        rate_limit_retries = 0
+        inspection_retries = 0
+        while True:
             response = await self._http.request(
                 method, f"{self._base_url}{path}", headers=self._headers, **kwargs
             )
@@ -110,7 +121,8 @@ class AsyncOpenTranscription:
             if response.is_success:
                 return success_body(response)
 
-            if response.status_code == 429 and attempt < RATE_LIMIT_RETRIES:
+            if response.status_code == 429 and rate_limit_retries < RATE_LIMIT_RETRIES:
+                rate_limit_retries += 1
                 await self._sleep(
                     retry_after_seconds(
                         response.headers, time.time(), DEFAULT_POLL_INTERVAL
@@ -118,9 +130,18 @@ class AsyncOpenTranscription:
                 )
                 continue
 
-            raise api_error(response)
+            body = error_body(response)
+            if (
+                retry_audio_inspection
+                and response.status_code == 503
+                and body.get("error") == "audio_inspection_unavailable"
+                and inspection_retries < len(AUDIO_INSPECTION_RETRY_DELAYS)
+            ):
+                await self._sleep(AUDIO_INSPECTION_RETRY_DELAYS[inspection_retries])
+                inspection_retries += 1
+                continue
 
-        raise AssertionError("unreachable")
+            raise api_error(response, body)
 
     # -- the API -----------------------------------------------------------
 
@@ -194,7 +215,10 @@ class AsyncOpenTranscription:
             },
         )
 
-        return await self._api("POST", "/api/v1/transcriptions", json=request)
+        # The API guarantees the inspection 503 created no job or credit hold.
+        return await self._api(
+            "POST", "/api/v1/transcriptions", json=request, retry_audio_inspection=True
+        )
 
     async def get_job(self, job_id: str) -> Job:
         return await self._api("GET", f"/api/v1/transcriptions/{job_id}")

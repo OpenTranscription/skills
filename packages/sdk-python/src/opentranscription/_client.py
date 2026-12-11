@@ -10,6 +10,7 @@ from typing import Any
 import httpx
 
 from ._core import (
+    AUDIO_INSPECTION_RETRY_DELAYS,
     DEFAULT_POLL_INTERVAL,
     NOT_GIVEN,
     RATE_LIMIT_RETRIES,
@@ -20,6 +21,7 @@ from ._core import (
     api_error,
     build_request,
     content_type_for,
+    error_body,
     job_or_raise,
     normalize_base_url,
     resolve_file,
@@ -91,7 +93,14 @@ class OpenTranscription:
 
     # -- transport ---------------------------------------------------------
 
-    def _api(self, method: str, path: str, **kwargs: Any) -> dict[str, Any]:
+    def _api(
+        self,
+        method: str,
+        path: str,
+        *,
+        retry_audio_inspection: bool = False,
+        **kwargs: Any,
+    ) -> dict[str, Any]:
         """One authenticated request, waiting out a 429 rather than raising it.
 
         A single `transcribe` is three calls on its own, plus a poll every
@@ -100,7 +109,9 @@ class OpenTranscription:
         for it. The server says when to come back; we wait that long, a bounded
         number of times, and only give up if it keeps saying no.
         """
-        for attempt in range(RATE_LIMIT_RETRIES + 1):
+        rate_limit_retries = 0
+        inspection_retries = 0
+        while True:
             response = self._http.request(
                 method, f"{self._base_url}{path}", headers=self._headers, **kwargs
             )
@@ -108,7 +119,8 @@ class OpenTranscription:
             if response.is_success:
                 return success_body(response)
 
-            if response.status_code == 429 and attempt < RATE_LIMIT_RETRIES:
+            if response.status_code == 429 and rate_limit_retries < RATE_LIMIT_RETRIES:
+                rate_limit_retries += 1
                 self._sleep(
                     retry_after_seconds(
                         response.headers, time.time(), DEFAULT_POLL_INTERVAL
@@ -116,9 +128,18 @@ class OpenTranscription:
                 )
                 continue
 
-            raise api_error(response)
+            body = error_body(response)
+            if (
+                retry_audio_inspection
+                and response.status_code == 503
+                and body.get("error") == "audio_inspection_unavailable"
+                and inspection_retries < len(AUDIO_INSPECTION_RETRY_DELAYS)
+            ):
+                self._sleep(AUDIO_INSPECTION_RETRY_DELAYS[inspection_retries])
+                inspection_retries += 1
+                continue
 
-        raise AssertionError("unreachable")
+            raise api_error(response, body)
 
     # -- the API -----------------------------------------------------------
 
@@ -219,7 +240,10 @@ class OpenTranscription:
             },
         )
 
-        return self._api("POST", "/api/v1/transcriptions", json=request)
+        # The API guarantees the inspection 503 created no job or credit hold.
+        return self._api(
+            "POST", "/api/v1/transcriptions", json=request, retry_audio_inspection=True
+        )
 
     def get_job(self, job_id: str) -> Job:
         return self._api("GET", f"/api/v1/transcriptions/{job_id}")

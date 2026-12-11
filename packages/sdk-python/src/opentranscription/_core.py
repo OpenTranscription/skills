@@ -25,6 +25,9 @@ DEFAULT_POLL_INTERVAL = 2.0
 #: How many times a 429 is waited out before the caller hears about it.
 RATE_LIMIT_RETRIES = 4
 
+#: Seconds between create attempts after an audio inspection failure.
+AUDIO_INSPECTION_RETRY_DELAYS = (0.5, 1.0)
+
 #: Longest we will honour an `X-RateLimit-Reset` for, in seconds.
 MAX_RATE_LIMIT_WAIT = 60.0
 
@@ -182,15 +185,17 @@ def is_terminal(status: str) -> bool:
     return status in TERMINAL
 
 
-def api_error(response: httpx.Response) -> ApiError:
-    """Turn a non-2xx response into an `ApiError`, whatever shape its body is in."""
+def error_body(response: httpx.Response) -> dict[str, Any]:
+    """Read the error fields if the response body is a JSON object."""
     try:
         body = response.json()
     except ValueError:
-        body = {}
-    if not isinstance(body, dict):
-        body = {}
+        return {}
+    return body if isinstance(body, dict) else {}
 
+
+def api_error(response: httpx.Response, body: dict[str, Any]) -> ApiError:
+    """Turn a non-2xx response into an `ApiError`."""
     message = body.get("error")
     code = body.get("code")
     return ApiError(

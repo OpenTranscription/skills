@@ -197,6 +197,8 @@ export type QualityWarning = {
   wordsPerMinute?: number | null;
   detectedLanguage?: string | null;
   confidence?: number | null;
+  /** True when the request pinned a language. Absent on older jobs. */
+  languagePinned?: boolean;
 };
 
 export type Job = {
@@ -229,8 +231,11 @@ export type CatalogModel = {
   lifecycle?: 'active' | 'deprecated';
   /** Recommended replacement for a deprecated model; `null` when none is recorded. */
   successor_model_id?: string | null;
-  provider?: { id: string; name: string };
-  pricing?: { cost_per_second: number; currency: string };
+  provider?: components['schemas']['ModelProvider'];
+  // Keep the SDK's existing currency type for callers using older API servers.
+  pricing?: Omit<components['schemas']['ModelPricing'], 'currency'> & {
+    currency: string;
+  };
   performance?: { avg_wer?: number | null; avg_speed_factor?: number | null };
   capabilities?: {
     supported_languages?: string[];
@@ -308,9 +313,9 @@ export class ApiError extends Error {
 }
 
 /**
- * The job ran and failed. Distinct from `ApiError`: the request succeeded, so
- * retrying it is pointless — `code` is what tells a caller whether to re-encode
- * the audio, pick another model, or give up.
+ * The job ran and failed. Use `code` to decide whether to retry the job.
+ * For `rate_limited`, wait a moment and retry or choose another model.
+ * For `service_unavailable`, retry after a few minutes.
  */
 export class JobFailedError extends Error {
   readonly code: string | undefined;
@@ -337,6 +342,7 @@ const sleep = (ms: number) =>
 
 /** How many times a 429 is waited out before the caller hears about it. */
 const RATE_LIMIT_RETRIES = 4;
+const AUDIO_INSPECTION_RETRY_DELAYS_MS = [500, 1_000];
 
 /**
  * `Retry-After` is seconds; `X-RateLimit-Reset` is an epoch second. Fall back to
@@ -382,9 +388,15 @@ export class OpenTranscription {
    * server says when to come back; we wait that long, a bounded number of times,
    * and only give up if it keeps saying no.
    */
-  async #api<T>(path: string, init?: RequestInit): Promise<T> {
+  async #api<T>(
+    path: string,
+    init?: RequestInit,
+    retryAudioInspection = false
+  ): Promise<T> {
     const url = `${this.#baseUrl}${path}`;
-    for (let attempt = 0; ; attempt += 1) {
+    let rateLimitRetries = 0;
+    let inspectionRetries = 0;
+    for (;;) {
       const response = await this.#fetch(url, {
         ...init,
         headers: {
@@ -412,8 +424,22 @@ export class OpenTranscription {
 
       if (response.ok) return body as T;
 
-      if (response.status === 429 && attempt < RATE_LIMIT_RETRIES) {
+      if (response.status === 429 && rateLimitRetries < RATE_LIMIT_RETRIES) {
+        rateLimitRetries += 1;
         await this.#sleep(retryAfterMs(response));
+        continue;
+      }
+
+      const inspectionDelay =
+        AUDIO_INSPECTION_RETRY_DELAYS_MS[inspectionRetries];
+      if (
+        retryAudioInspection &&
+        response.status === 503 &&
+        body?.error === 'audio_inspection_unavailable' &&
+        inspectionDelay !== undefined
+      ) {
+        inspectionRetries += 1;
+        await this.#sleep(inspectionDelay);
         continue;
       }
 
@@ -469,10 +495,12 @@ export class OpenTranscription {
 
     // `file_path` comes back from the API and is passed through untouched. It is
     // the server's name for the object, not something a client may construct.
-    return this.#api<Job>('/api/v1/transcriptions', {
-      method: 'POST',
-      body: JSON.stringify(request),
-    });
+    // The API guarantees the inspection 503 created no job or credit hold.
+    return this.#api<Job>(
+      '/api/v1/transcriptions',
+      { method: 'POST', body: JSON.stringify(request) },
+      true
+    );
   }
 
   /**

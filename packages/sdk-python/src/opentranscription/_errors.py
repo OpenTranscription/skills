@@ -43,9 +43,9 @@ class ApiError(OpenTranscriptionError):
 class JobFailedError(OpenTranscriptionError):
     """The job ran and failed.
 
-    Distinct from `ApiError` because the request itself succeeded, so retrying
-    it is pointless. `code` is what tells a caller whether to re-encode the
-    audio, pick another model, or give up.
+    Use `code` to decide whether to retry the job. For `rate_limited`, wait a
+    moment and retry or choose another model. For `service_unavailable`, retry
+    after a few minutes.
     """
 
     def __init__(self, job: dict[str, Any]) -> None:

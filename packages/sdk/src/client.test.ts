@@ -23,11 +23,34 @@ describe('catalog and job types follow the published spec', () => {
     >();
   });
 
+  it('types optional mode pricing and provider retention', () => {
+    type Pricing = NonNullable<CatalogModel['pricing']>;
+    type Provider = NonNullable<CatalogModel['provider']>;
+
+    expectTypeOf<Pricing['realtime_cost_per_second']>().toEqualTypeOf<
+      number | null | undefined
+    >();
+    expectTypeOf<Pricing['multilingual_cost_per_second']>().toEqualTypeOf<
+      number | null | undefined
+    >();
+    expectTypeOf<
+      Pricing['realtime_multilingual_cost_per_second']
+    >().toEqualTypeOf<number | null | undefined>();
+    expectTypeOf<Provider['data_retention']>().toEqualTypeOf<
+      'none' | '30d' | 'custom' | 'unpublished' | null | undefined
+    >();
+    expectTypeOf({ cost_per_second: 1, currency: 'USD' }).toExtend<Pricing>();
+    expectTypeOf({ id: 'provider-1', name: 'Provider' }).toExtend<Provider>();
+  });
+
   it('types the reserved quality_warning metadata key', () => {
     expectTypeOf<QualityWarning['tier']>().toEqualTypeOf<
       'empty' | 'sparse' | 'language_mismatch'
     >();
     expectTypeOf<QualityWarning['billable']>().toEqualTypeOf<boolean>();
+    expectTypeOf<QualityWarning['languagePinned']>().toEqualTypeOf<
+      boolean | undefined
+    >();
     expectTypeOf<
       NonNullable<Job['metadata']>['quality_warning']
     >().toEqualTypeOf<QualityWarning | undefined>();
@@ -96,6 +119,86 @@ describe('transcribe', () => {
     ]);
     expect(job.id).toBe('job-1');
   });
+
+  it.each([
+    { scenario: 'retries a failed inspection', failures: 1, waits: [500] },
+    {
+      scenario: 'surfaces the error when retries are exhausted',
+      failures: 3,
+      waits: [500, 1000],
+      error: 'audio_inspection_unavailable',
+    },
+    {
+      scenario: 'does not retry a different 503 error',
+      failures: 1,
+      waits: [],
+      error: 'service_unavailable',
+    },
+  ])(
+    '$scenario without repeating the upload',
+    async ({ failures, waits, error }) => {
+      const sleeps: number[] = [];
+      let attempts = 0;
+      const { fetch, calls } = stubFetch({
+        '/api/v1/uploads': () =>
+          json({
+            upload_url: 'https://storage.test/put/abc',
+            file_path: 'org/abc.mp3',
+          }),
+        'storage.test': () => new Response(null, { status: 200 }),
+        '/api/v1/transcriptions': () =>
+          ++attempts <= failures
+            ? json({ error: error ?? 'audio_inspection_unavailable' }, 503)
+            : json({ id: 'job-1', status: 'uploaded' }),
+      });
+      const ot = new OpenTranscription({
+        apiKey: 'ot_test',
+        baseUrl: 'https://api.test',
+        fetch,
+        sleep: async (ms) => {
+          sleeps.push(ms);
+        },
+      });
+
+      const result = ot.transcribe({
+        file: new Uint8Array([1]),
+        fileName: 'a.mp3',
+        model: 'auto/best',
+      });
+
+      if (error) {
+        await expect(result).rejects.toMatchObject({
+          name: 'ApiError',
+          message: error,
+          status: 503,
+          code: undefined,
+          payment: undefined,
+        });
+      } else {
+        await expect(result).resolves.toEqual({
+          id: 'job-1',
+          status: 'uploaded',
+        });
+      }
+      expect(sleeps).toEqual(waits);
+      expect(
+        calls.map((c) => [c.init?.method, new URL(c.url).pathname])
+      ).toEqual([
+        ['POST', '/api/v1/uploads'],
+        ['PUT', '/put/abc'],
+        ...Array.from({ length: waits.length + 1 }, () => [
+          'POST',
+          '/api/v1/transcriptions',
+        ]),
+      ]);
+      for (const call of calls.slice(2)) {
+        expect(JSON.parse(call.init!.body as string)).toEqual({
+          file_path: 'org/abc.mp3',
+          model: 'auto/best',
+        });
+      }
+    }
+  );
 
   it('sends the file_path the API handed back, not a path it invented', async () => {
     const { fetch, calls } = stubFetch({

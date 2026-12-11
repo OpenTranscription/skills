@@ -65,6 +65,57 @@ async def test_transcribe_runs_the_whole_round_trip(audio) -> None:
     }
 
 
+@pytest.mark.parametrize(
+    ("error", "failures", "waits", "succeeds"),
+    [
+        ("audio_inspection_unavailable", 1, [0.5], True),
+        ("audio_inspection_unavailable", 3, [0.5, 1.0], False),
+        ("service_unavailable", 1, [], False),
+    ],
+)
+@respx.mock
+async def test_create_retry_reuses_the_upload(
+    audio, error: str, failures: int, waits: list[float], succeeds: bool
+) -> None:
+    slept: list[float] = []
+
+    async def record(seconds: float) -> None:
+        slept.append(seconds)
+
+    uploads = respx.post(f"{BASE}/api/v1/uploads").mock(
+        return_value=httpx.Response(
+            200, json={"upload_url": UPLOAD_URL, "file_path": "org-1/interview.mp3"}
+        )
+    )
+    put = respx.put(UPLOAD_URL).mock(return_value=httpx.Response(200))
+    created = {"id": "job-1", "status": "uploaded"}
+    create = respx.post(f"{BASE}/api/v1/transcriptions").mock(
+        side_effect=[
+            httpx.Response(503, json={"error": error}) for _ in range(failures)
+        ]
+        + [httpx.Response(200, json=created)]
+    )
+
+    async with client(sleep=record) as ot:
+        if succeeds:
+            assert await ot.transcribe(audio, model="auto/best") == created
+        else:
+            with pytest.raises(ApiError, match=error) as caught:
+                await ot.transcribe(audio, model="auto/best")
+            assert caught.value.status == 503
+            assert caught.value.code is None
+            assert caught.value.payment is None
+
+    assert slept == waits
+    assert uploads.call_count == put.call_count == 1
+    assert create.call_count == len(waits) + 1
+    for call in create.calls:
+        assert json.loads(call.request.read()) == {
+            "file_path": "org-1/interview.mp3",
+            "model": "auto/best",
+        }
+
+
 @respx.mock
 async def test_declines_word_timing_only_when_asked(audio) -> None:
     respx.post(f"{BASE}/api/v1/uploads").mock(
@@ -141,6 +192,13 @@ async def test_wait_for_job_awaits_until_the_status_is_terminal() -> None:
                     "id": "job-1",
                     "status": "completed",
                     "transcript": {"text": "hello"},
+                    "metadata": {
+                        "quality_warning": {
+                            "tier": "sparse",
+                            "billable": False,
+                            "languagePinned": True,
+                        }
+                    },
                 },
             ),
         ]
@@ -150,6 +208,7 @@ async def test_wait_for_job_awaits_until_the_status_is_terminal() -> None:
         job = await ot.wait_for_job("job-1", poll_interval=0.01)
 
     assert job["transcript"]["text"] == "hello"
+    assert job["metadata"]["quality_warning"]["languagePinned"] is True
 
 
 @respx.mock
