@@ -327,6 +327,37 @@ describe('ot transcribe — unreadable input', () => {
     );
   });
 
+  it('creates a missing --out folder', async () => {
+    const outDir = join(dir, 'new', 'transcripts');
+
+    await transcribe({
+      file: audio,
+      configDir: dir,
+      log,
+      outDir,
+      client: fakeClient() as never,
+    });
+
+    await expect(
+      readFile(join(outDir, 'interview.transcript.md'), 'utf8')
+    ).resolves.toContain('Welcome to the show.');
+  });
+
+  it('stops before uploading when --out cannot be a folder', async () => {
+    const client = fakeClient();
+
+    await expect(
+      transcribe({
+        file: audio,
+        configDir: dir,
+        log,
+        outDir: audio,
+        client: client as never,
+      })
+    ).rejects.toThrow(`Cannot create the output folder ${audio}`);
+    expect(client.transcribe).not.toHaveBeenCalled();
+  });
+
   it('says a folder is a folder instead of printing EISDIR', async () => {
     const client = fakeClient();
 

@@ -1,4 +1,4 @@
-import { readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, dirname, extname, join } from 'node:path';
 
 import { OpenTranscription } from '@opentranscription/sdk';
@@ -78,6 +78,22 @@ const readAudio = async (file: string): Promise<Buffer> => {
   }
 };
 
+/**
+ * `--out` names a folder that may not exist yet. Making it before the upload
+ * means a bad path stops the command while it is still free; discovering it
+ * afterwards charged the user and then lost the transcript.
+ */
+const makeOutDir = async (dir: string): Promise<void> => {
+  try {
+    await mkdir(dir, { recursive: true });
+  } catch (error) {
+    throw new Error(
+      `Cannot create the output folder ${dir} (${(error as NodeJS.ErrnoException).code}).`,
+      { cause: error }
+    );
+  }
+};
+
 const markdown = (segments: Segment[], text: string): string => {
   const diarized = segments.some((segment) => segment.speaker !== undefined);
   if (!diarized) return `${text.trim()}\n`;
@@ -123,6 +139,7 @@ export const transcribe = async (
 
   const bytes = await readAudio(options.file);
   const fileName = basename(options.file);
+  if (options.outDir) await makeOutDir(options.outDir);
 
   const job = await client.transcribe({
     file: bytes,
