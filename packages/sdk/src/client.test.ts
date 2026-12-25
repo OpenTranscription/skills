@@ -222,6 +222,27 @@ describe('transcribe', () => {
     expect(body.model).toBe('auto/best');
   });
 
+  it('sends .oga as audio/ogg, since the API refuses an unknown type', async () => {
+    const { fetch, calls } = stubFetch({
+      '/api/v1/uploads': () =>
+        json({
+          upload_url: 'https://storage.test/put/abc',
+          file_path: 'p.oga',
+        }),
+      'storage.test': () => new Response(null, { status: 200 }),
+      '/api/v1/transcriptions': () => json({ id: 'j', status: 'queued' }),
+    });
+
+    await client(fetch).transcribe({
+      file: new Uint8Array([1]),
+      fileName: 'voice.oga',
+    });
+
+    expect(JSON.parse(calls[0]!.init!.body as string).mime_type).toBe(
+      'audio/ogg'
+    );
+  });
+
   /**
    * The upload route requires file_name, file_size and mime_type, and answers a
    * bare "Validation error" when any is missing or renamed. Nothing in a mocked

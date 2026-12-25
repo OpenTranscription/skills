@@ -50,6 +50,7 @@ MIME_BY_EXTENSION = {
     "wav": "audio/wav",
     "flac": "audio/flac",
     "ogg": "audio/ogg",
+    "oga": "audio/ogg",
     "opus": "audio/opus",
     "webm": "audio/webm",
 }

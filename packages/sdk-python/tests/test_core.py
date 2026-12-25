@@ -23,6 +23,7 @@ class TestContentType:
         ("name", "expected"),
         [
             ("interview.mp3", "audio/mpeg"),
+            ("voice.oga", "audio/ogg"),
             ("interview.MP3", "audio/mpeg"),
             ("call.m4a", "audio/mp4"),
             ("take.wav", "audio/wav"),
