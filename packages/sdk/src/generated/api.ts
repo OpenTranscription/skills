@@ -749,6 +749,7 @@ export interface components {
              *     | `unsupported_audio` | The audio's format or length is not supported by the selected model | Try a different file or model |
              *     | `unsupported_language` | The requested language is not supported by the selected model | Select a supported language or model |
              *     | `provider_payment_required` | BYOK: your provider account is out of credit | Add funds or enable billing with the provider |
+             *     | `audio_access_failed` | The provider could not access or download the audio file | Retry or choose a different model |
              */
             error_code?: string | null;
             /** @description Whether a completed transcript is available for this job. */
@@ -812,6 +813,7 @@ export interface components {
              *     | `unsupported_audio` | The audio's format or length is not supported by the selected model | Try a different file or model |
              *     | `unsupported_language` | The requested language is not supported by the selected model | Select a supported language or model |
              *     | `provider_payment_required` | BYOK: your provider account is out of credit | Add funds or enable billing with the provider |
+             *     | `audio_access_failed` | The provider could not access or download the audio file | Retry or choose a different model |
              */
             error_code?: string | null;
             /** Format: uri */
@@ -825,11 +827,12 @@ export interface components {
              *     |-------|------|--------|
              *     | `tier` | `"empty" \| "sparse" \| "language_mismatch"` | Which check flagged the result |
              *     | `billable` | `boolean` | `false` for `empty`/`sparse` (not charged, reservation released); `true` for `language_mismatch` (charged normally — the signal is weaker, so it warns without refusing the charge) |
-             *     | `reasonCode` | `string \| null` | One of `empty_transcript`, `low_word_density`, `language_undetermined`, `language_not_supported`, `low_confidence` |
+             *     | `reasonCode` | `string \| null` | One of `empty_transcript`, `low_word_density`, `language_undetermined`, `language_not_supported`, `low_confidence`, `title_script_mismatch` |
              *     | `wordsPerMinute` | `number \| null` | Set for the `sparse` tier |
              *     | `languagePinned` | `boolean` (optional) | For sparse results, `true` means the request pinned a language; `false` means no language was pinned. Absent on older jobs. |
              *     | `detectedLanguage` | `string \| null` | Set for the `language_mismatch` tier (BCP-47 primary subtag, or `und`) |
              *     | `confidence` | `number \| null` | Overall transcript confidence, when the `language_mismatch` tier used it as a signal |
+             *     | `languageConfidence` | `number` (optional) | Probability of the detected language (0 to 1) when available for a single-language `low_confidence` warning |
              *
              *     See `docs/architecture/transcript-quality-gates.md` for the thresholds.
              */
