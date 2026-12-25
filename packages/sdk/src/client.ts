@@ -197,6 +197,8 @@ export type QualityWarning = {
   wordsPerMinute?: number | null;
   detectedLanguage?: string | null;
   confidence?: number | null;
+  /** Probability of the detected language, 0 to 1, when available. */
+  languageConfidence?: number;
   /** True when the request pinned a language. Absent on older jobs. */
   languagePinned?: boolean;
 };
