@@ -719,6 +719,8 @@ export interface components {
             file_name?: string;
             /** @description File size in bytes. */
             file_size_bytes?: number | null;
+            /** @description Audio length in seconds, up to two decimal places, as recorded for billing. It can be approximate: an upload uses an estimate when neither the provider nor the file gives a length, and a live session uses the length reported by the client (capped at elapsed session time) or, if the session ended unexpectedly, the length covered by the transcript received. A live session refunded as empty shows `0`. Null until it is known, and for jobs that failed or were cancelled before then. */
+            duration_seconds?: number | null;
             /** @description Credits reserved at job creation. */
             credits_reserved?: number | null;
             /** @description Credits actually consumed. Null until job completes. */
@@ -786,6 +788,8 @@ export interface components {
             title?: string | null;
             file_name?: string;
             file_size_bytes?: number | null;
+            /** @description Audio length in seconds, up to two decimal places, as recorded for billing. It can be approximate: an upload uses an estimate when neither the provider nor the file gives a length, and a live session uses the length reported by the client (capped at elapsed session time) or, if the session ended unexpectedly, the length covered by the transcript received. A live session refunded as empty shows `0`. Null until it is known, and for jobs that failed or were cancelled before then. */
+            duration_seconds?: number | null;
             credits_reserved?: number | null;
             credits_used?: number | null;
             processing_time_ms?: number | null;
@@ -1476,6 +1480,7 @@ export interface operations {
                      *           "title": null,
                      *           "file_name": "audio-2025-01-15.mp3",
                      *           "file_size_bytes": 4200000,
+                     *           "duration_seconds": 208.4,
                      *           "credits_reserved": 150,
                      *           "credits_used": 142,
                      *           "processing_time_ms": 8400,
@@ -1617,6 +1622,7 @@ export interface operations {
                      *       "title": null,
                      *       "file_name": "audio-2025-01-15.mp3",
                      *       "file_size_bytes": 4200000,
+                     *       "duration_seconds": 208.4,
                      *       "credits_reserved": 150,
                      *       "credits_used": 142,
                      *       "processing_time_ms": 8400,
