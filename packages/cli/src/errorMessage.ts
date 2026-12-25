@@ -43,14 +43,17 @@ export const describeError = (error: unknown): string => {
   if (error instanceof ApiError && error.payment) {
     return [error.message, ...paymentLines(error.payment)].join('\n');
   }
+  if (error instanceof ApiError && error.code === 'upload_failed') {
+    return `The audio upload failed (HTTP ${error.status}). Nothing was charged. Run the command again.`;
+  }
   if (error instanceof ApiError && error.status === 401) {
-    return `${error.message}. Run \`ot login\` to sign in again.`;
+    return `${error.message}. Run \`ot login\` to sign in again. If you use several workspaces, name the one to renew: \`ot login --org <id>\`.`;
   }
   if (
     error instanceof ApiError &&
     error.message === 'Unsupported file format'
   ) {
-    return 'Unsupported file format. Use mp3, m4a, mp4, wav, flac, ogg, opus or webm.';
+    return 'Unsupported file format. Use mp3, m4a, mp4, wav, flac, ogg, oga, opus or webm.';
   }
   if (error instanceof JobFailedError && error.code) {
     return `${error.message} (${error.code})`;

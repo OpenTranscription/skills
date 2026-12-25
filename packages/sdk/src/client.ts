@@ -481,7 +481,9 @@ export class OpenTranscription {
     });
 
     if (!upload.ok) {
-      throw new ApiError('Upload failed', upload.status);
+      // The code tells this apart from the API refusing the key: storage
+      // answers for the signed URL, so its 401 is not about the credential.
+      throw new ApiError('Upload failed', upload.status, 'upload_failed');
     }
 
     // Only `undefined` means "not given". `false` and `null` are values the API

@@ -52,10 +52,12 @@ on the web, and the CLI cannot top up.
 **"Could not reach OpenTranscription."**
 The network request failed. If `Transcribing... (job <id>)` was printed first,
 the upload worked and the job is still running. Do not transcribe the file
-again: run `ot show <id>` once the connection is back.
+again: run `ot show <id>` once the connection is back. If only `Uploading` was
+printed, run `ot jobs` first to check whether a job was created.
 
 **"API key has been revoked", "expired" or "Invalid API key."**
-The saved sign-in no longer works. Run `ot login` again.
+The saved sign-in no longer works. Run `ot login` again, or
+`ot login --org <id>` to renew one of several workspaces.
 
 **The job failed.**
 The output includes a machine-readable code. `unsupported_audio` often means

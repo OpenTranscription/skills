@@ -1,7 +1,11 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, dirname, extname, join } from 'node:path';
 
-import { JobFailedError, OpenTranscription } from '@opentranscription/sdk';
+import {
+  ApiError,
+  JobFailedError,
+  OpenTranscription,
+} from '@opentranscription/sdk';
 
 import {
   defaultConfigDir,
@@ -99,6 +103,16 @@ const makeOutDir = async (dir: string): Promise<void> => {
   }
 };
 
+/**
+ * Whether a failed submit could still have opened a job: the reply was lost or
+ * unreadable (a 2xx that is not JSON), or the server failed partway. A refusal (4xx) or a failed upload cannot have.
+ */
+const mayHaveCreatedJob = (error: unknown): boolean =>
+  error instanceof ApiError
+    ? (error.status < 400 || error.status >= 500) &&
+      error.code !== 'upload_failed'
+    : true;
+
 const markdown = (segments: Segment[], text: string): string => {
   const diarized = segments.some((segment) => segment.speaker !== undefined);
   if (!diarized) return `${text.trim()}\n`;
@@ -148,19 +162,30 @@ export const transcribe = async (
   if (options.outDir) await makeOutDir(options.outDir);
 
   progress(`Uploading ${fileName}...`);
-  const job = await client.transcribe({
-    file: bytes,
-    fileName,
-    ...(options.model ? { model: options.model } : {}),
-    ...(options.language ? { language: options.language } : {}),
-    ...(options.diarize === undefined ? {} : { diarization: options.diarize }),
-    // One-way: the flag only ever turns word timing OFF. Sending `true` when it
-    // is absent would narrow the router to models that promise word timestamps,
-    // which is not what saying nothing means.
-    ...(options.noWordTimestamps ? { wordTimestamps: false } : {}),
-    ...(options.vocab ? { customWords: parseVocab(options.vocab) } : {}),
-    ...(options.vocabList ? { vocabularyListId: options.vocabList } : {}),
-  });
+  const job = await client
+    .transcribe({
+      file: bytes,
+      fileName,
+      ...(options.model ? { model: options.model } : {}),
+      ...(options.language ? { language: options.language } : {}),
+      ...(options.diarize === undefined
+        ? {}
+        : { diarization: options.diarize }),
+      // One-way: the flag only ever turns word timing OFF. Sending `true` when it
+      // is absent would narrow the router to models that promise word timestamps,
+      // which is not what saying nothing means.
+      ...(options.noWordTimestamps ? { wordTimestamps: false } : {}),
+      ...(options.vocab ? { customWords: parseVocab(options.vocab) } : {}),
+      ...(options.vocabList ? { vocabularyListId: options.vocabList } : {}),
+    })
+    .catch((error: unknown) => {
+      if (mayHaveCreatedJob(error)) {
+        progress(
+          'The job may have started anyway. Run `ot jobs` to check before you transcribe the file again.'
+        );
+      }
+      throw error;
+    });
 
   // Printed before the wait: if the connection drops or the user stops the
   // command, the job keeps running and this id is how they get the result.

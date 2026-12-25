@@ -2,7 +2,7 @@ import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { JobFailedError } from '@opentranscription/sdk';
+import { ApiError, JobFailedError } from '@opentranscription/sdk';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { saveCredential } from '../credentials.js';
@@ -410,6 +410,31 @@ describe('ot transcribe — while waiting and after', () => {
     expect(notes.join('\n')).toContain('job-1');
     expect(notes.at(-1)).toContain('ot show job-1');
     expect(lines).toEqual([]);
+  });
+
+  it.each([
+    ['a lost reply', new TypeError('fetch failed'), true],
+    ['a server error', new ApiError('Bad gateway', 502), true],
+    ['an unreadable reply', new ApiError('Expected JSON', 201), true],
+    ['a refusal', new ApiError('Insufficient credits', 402), false],
+    ['a failed upload', new ApiError('x', 503, 'upload_failed'), false],
+  ])('after %s, says whether a job may exist', async (_name, error, warns) => {
+    const client = fakeClient();
+    client.transcribe.mockImplementation(async () => {
+      throw error;
+    });
+
+    await expect(
+      transcribe({
+        file: audio,
+        configDir: dir,
+        log,
+        progress,
+        client: client as never,
+      })
+    ).rejects.toBe(error);
+
+    expect(notes.join('\n').includes('ot jobs')).toBe(warns);
   });
 
   it('does not call a failed job still running', async () => {

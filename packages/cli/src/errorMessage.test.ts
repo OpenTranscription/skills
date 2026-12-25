@@ -62,9 +62,21 @@ describe('describeError', () => {
   });
 
   it('tells the user to sign in again when the key is refused', () => {
-    expect(describeError(new ApiError('API key has been revoked', 401))).toBe(
-      'API key has been revoked. Run `ot login` to sign in again.'
+    const message = describeError(
+      new ApiError('API key has been revoked', 401)
     );
+
+    expect(message).toContain('API key has been revoked. Run `ot login`');
+    expect(message).toContain('ot login --org <id>');
+  });
+
+  it('does not blame the sign-in when storage refuses the upload', () => {
+    const message = describeError(
+      new ApiError('Upload failed', 401, 'upload_failed')
+    );
+
+    expect(message).toContain('upload failed (HTTP 401)');
+    expect(message).not.toContain('ot login');
   });
 
   it('lists the accepted formats when the file type is refused', () => {

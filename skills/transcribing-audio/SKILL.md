@@ -133,6 +133,8 @@ cases:
 - **`Could not reach OpenTranscription`** after `Transcribing... (job <id>)` was
   printed → the job is still running and may be billed; do not transcribe again,
   read it with `ot show <id>`
+- **`The job may have started anyway`** → run `ot jobs` first; if the file is
+  listed, read that job instead of paying for a second one
 - **`takes one file, but got N`** → nothing ran; run the command once per file,
   and quote a path that contains spaces
 - **`No such file: <path>`** → the path is wrong; relative paths resolve from
