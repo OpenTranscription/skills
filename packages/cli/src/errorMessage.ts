@@ -1,4 +1,8 @@
-import { ApiError, type PaymentDetails } from '@opentranscription/sdk';
+import {
+  ApiError,
+  JobFailedError,
+  type PaymentDetails,
+} from '@opentranscription/sdk';
 
 /** 1 credit = $0.01. */
 const dollars = (credits: number): string =>
@@ -16,6 +20,19 @@ const paymentLines = (payment: PaymentDetails): string[] => {
 };
 
 /**
+ * `fetch` rejects with a bare "fetch failed" and hides the reason in `cause`.
+ * Returns the reason's code (`ENOTFOUND`, `ECONNREFUSED`), or `undefined` when
+ * the error is something else.
+ */
+const networkFailure = (error: Error): string | undefined => {
+  if (!(error instanceof TypeError) || error.message !== 'fetch failed') {
+    return undefined;
+  }
+  const code = (error.cause as { code?: unknown } | undefined)?.code;
+  return typeof code === 'string' ? code : 'network error';
+};
+
+/**
  * What the bin entry prints for a failure. A refused payment also says what
  * the request would cost and where to add credits: an agent can hand the user
  * a link, but only the user can top up, and "Insufficient credits" alone
@@ -25,6 +42,22 @@ export const describeError = (error: unknown): string => {
   if (!(error instanceof Error)) return 'Something went wrong.';
   if (error instanceof ApiError && error.payment) {
     return [error.message, ...paymentLines(error.payment)].join('\n');
+  }
+  if (error instanceof ApiError && error.status === 401) {
+    return `${error.message}. Run \`ot login\` to sign in again.`;
+  }
+  if (
+    error instanceof ApiError &&
+    error.message === 'Unsupported file format'
+  ) {
+    return 'Unsupported file format. Use mp3, m4a, mp4, wav, flac, ogg, opus or webm.';
+  }
+  if (error instanceof JobFailedError && error.code) {
+    return `${error.message} (${error.code})`;
+  }
+  const network = networkFailure(error);
+  if (network) {
+    return `Could not reach OpenTranscription (${network}). Check your internet connection.`;
   }
   return error.message;
 };

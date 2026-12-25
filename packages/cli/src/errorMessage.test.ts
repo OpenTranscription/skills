@@ -1,4 +1,4 @@
-import { ApiError } from '@opentranscription/sdk';
+import { ApiError, JobFailedError } from '@opentranscription/sdk';
 import { describe, expect, it } from 'vitest';
 
 import { describeError } from './errorMessage.js';
@@ -59,5 +59,42 @@ describe('describeError', () => {
     );
 
     expect(describeError(error)).toBe('Insufficient credits.');
+  });
+
+  it('tells the user to sign in again when the key is refused', () => {
+    expect(describeError(new ApiError('API key has been revoked', 401))).toBe(
+      'API key has been revoked. Run `ot login` to sign in again.'
+    );
+  });
+
+  it('lists the accepted formats when the file type is refused', () => {
+    expect(
+      describeError(new ApiError('Unsupported file format', 400))
+    ).toContain('Use mp3');
+  });
+
+  it('includes the code of a failed job', () => {
+    const error = new JobFailedError({
+      id: 'job-1',
+      status: 'failed',
+      error: 'Could not decode the audio.',
+      error_code: 'unsupported_audio',
+    });
+
+    expect(describeError(error)).toBe(
+      'Could not decode the audio. (unsupported_audio)'
+    );
+  });
+
+  it('explains a connection failure instead of "fetch failed"', () => {
+    const cause = Object.assign(new Error('getaddrinfo'), {
+      code: 'ENOTFOUND',
+    });
+    const message = describeError(new TypeError('fetch failed', { cause }));
+
+    expect(message).toContain('Could not reach OpenTranscription (ENOTFOUND)');
+    expect(describeError(new TypeError('fetch failed'))).toContain(
+      'network error'
+    );
   });
 });

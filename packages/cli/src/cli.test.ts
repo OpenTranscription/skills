@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { main } from './cli.js';
-import { models } from './commands/catalog.js';
+import { jobs, models } from './commands/catalog.js';
 import { transcribe } from './commands/transcribe.js';
 import { cliVersion } from './version.js';
 
@@ -139,5 +139,41 @@ describe('main — flag parsing', () => {
     expect(transcribe).toHaveBeenCalledWith(
       expect.objectContaining({ noWordTimestamps: true })
     );
+  });
+});
+
+describe('main — arguments', () => {
+  it('refuses several files instead of transcribing only the first', async () => {
+    const { code, errors } = await run(['transcribe', 'a.mp3', 'b.mp3']);
+
+    expect(code).toBe(2);
+    expect(errors).toContain('takes one file, but got 2');
+    expect(transcribe).not.toHaveBeenCalled();
+  });
+
+  it('names an argument the command does not take', async () => {
+    const { code, errors } = await run(['models', 'es']);
+
+    expect(code).toBe(2);
+    expect(errors).toContain('es');
+    expect(models).not.toHaveBeenCalled();
+  });
+
+  it.each(['abc', '0', '1.5', '101', ''])(
+    'rejects --limit "%s" before asking the API',
+    async (limit) => {
+      const { code, errors } = await run(['jobs', `--limit=${limit}`]);
+
+      expect(code).toBe(2);
+      expect(errors).toContain('--limit');
+      expect(jobs).not.toHaveBeenCalled();
+    }
+  );
+
+  it.each([1, 10, 99, 100])('accepts --limit %i', async (limit) => {
+    const { code } = await run(['jobs', '--limit', String(limit)]);
+
+    expect(code).toBe(0);
+    expect(jobs).toHaveBeenCalledWith(expect.objectContaining({ limit }));
   });
 });

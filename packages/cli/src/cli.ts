@@ -18,7 +18,7 @@ const HELP = `ot: transcribe audio from your terminal
 
 Usage
   ot login [--org <id>]        sign in (opens your browser)
-  ot logout [--org <id>]       forget one workspace, or all of them
+  ot logout [--org <id>]       forget one workspace, or all with --all
   ot whoami                    show signed-in workspaces
   ot switch <org-id>           choose which workspace commands use
 
@@ -67,6 +67,40 @@ const options = {
 const parse = (argv: string[]) =>
   parseArgs({ args: argv, options, allowPositionals: true, strict: true });
 
+/**
+ * How many arguments each command takes after its name. `ot transcribe *.mp3`
+ * reaches here as one path per file; using the first and dropping the rest
+ * looked like success and left the others untranscribed.
+ */
+const ARGUMENT_COUNT: Record<string, number> = {
+  login: 0,
+  logout: 0,
+  whoami: 0,
+  switch: 1,
+  models: 0,
+  jobs: 0,
+  show: 1,
+  transcribe: 1,
+};
+
+/** What is wrong with the arguments, or `undefined` when they are usable. */
+const argumentProblem = (
+  command: string,
+  args: string[],
+  limit: string | undefined
+): string | undefined => {
+  const allowed = ARGUMENT_COUNT[command];
+  if (allowed !== undefined && args.length > allowed) {
+    return command === 'transcribe'
+      ? `\`ot transcribe\` takes one file, but got ${args.length}. Run it once per file, or put quotes around a name that contains spaces.`
+      : `Unexpected argument for \`ot ${command}\`: ${args[allowed]}`;
+  }
+  if (limit !== undefined && !/^([1-9]\d?|100)$/.test(limit)) {
+    return `--limit must be a whole number from 1 to 100, not "${limit}".`;
+  }
+  return undefined;
+};
+
 export const main = async (argv: string[]): Promise<number> => {
   let parsed: ReturnType<typeof parse>;
   try {
@@ -90,6 +124,12 @@ export const main = async (argv: string[]): Promise<number> => {
   if (values.help || command === undefined || command === 'help') {
     console.log(HELP);
     return command === undefined && !values.help ? 2 : 0;
+  }
+
+  const problem = argumentProblem(command, positionals.slice(1), values.limit);
+  if (problem) {
+    console.error(problem);
+    return 2;
   }
 
   switch (command) {

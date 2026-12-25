@@ -106,7 +106,7 @@ both of the last two, so check the status before iterating it. Each word is
 way.
 
 **Long audio**: a receipt is printed instead, carrying word count, duration,
-model, the artifact paths, and a section index of timestamps. This is
+model, the job id, the artifact paths, and a section index of timestamps. This is
 deliberate. Read the sections to find what matters, then open just that part of
 the transcript file instead of loading the whole thing.
 
@@ -130,6 +130,11 @@ cases:
   re-encode it smaller
 - **video file** → the API takes audio only; extract first with
   `ffmpeg -i in.mp4 -vn -ac 1 -ar 16000 -c:a libmp3lame out.mp3`
+- **`Could not reach OpenTranscription`** after `Transcribing... (job <id>)` was
+  printed → the job is still running and may be billed; do not transcribe again,
+  read it with `ot show <id>`
+- **`takes one file, but got N`** → nothing ran; run the command once per file,
+  and quote a path that contains spaces
 - **`No such file: <path>`** → the path is wrong; relative paths resolve from
   the current directory
 - **`<path> is a folder. Pass an audio file.`** → the command takes one file;

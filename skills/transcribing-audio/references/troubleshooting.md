@@ -49,8 +49,16 @@ cost, the reset date when free minutes ran out, and an `Add credits` link.
 Give the user that link: it opens the billing page, which needs them signed in
 on the web, and the CLI cannot top up.
 
+**"Could not reach OpenTranscription."**
+The network request failed. If `Transcribing... (job <id>)` was printed first,
+the upload worked and the job is still running. Do not transcribe the file
+again: run `ot show <id>` once the connection is back.
+
+**"API key has been revoked", "expired" or "Invalid API key."**
+The saved sign-in no longer works. Run `ot login` again.
+
 **The job failed.**
-The output includes a machine-readable code. `AUDIO_DECODE_FAILED` usually means
+The output includes a machine-readable code. `unsupported_audio` often means
 the container says one thing and the bytes say another; re-encoding fixes most
 of them:
 

@@ -184,4 +184,23 @@ describe('ot show', () => {
     expect(code).toBe(1);
     expect(lines.join('\n')).toMatch(/no transcript.*processing/);
   });
+
+  it('says why a failed job has no transcript', async () => {
+    const code = await show({
+      jobId: 'job-1',
+      configDir: dir,
+      log,
+      client: client({
+        status: 'failed',
+        transcript: undefined,
+        error: 'Could not decode the audio.',
+        error_code: 'unsupported_audio',
+      }) as never,
+    });
+
+    expect(code).toBe(1);
+    expect(lines.at(-1)).toBe(
+      'Could not decode the audio. (unsupported_audio)'
+    );
+  });
 });

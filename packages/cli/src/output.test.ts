@@ -230,4 +230,12 @@ describe('subtitle formats', () => {
       '01:01:01,500 --> 01:01:03,000'
     );
   });
+
+  it.each([
+    [1.9996, '00:00:02,000'],
+    [59.9999, '00:01:00,000'],
+    [3599.9996, '01:00:00,000'],
+  ])('carries a rounded-up millisecond into the next unit: %d', (at, text) => {
+    expect(formatSrt([seg(0, at, 'Edge.')])).toContain(`--> ${text}\n`);
+  });
 });

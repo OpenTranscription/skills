@@ -187,6 +187,27 @@ describe('ot models', () => {
   });
 });
 
+describe('ot models — realtime', () => {
+  it('leaves out realtime-only models, which cannot take a file', async () => {
+    await models({
+      configDir: dir,
+      log,
+      client: client({
+        listModels: vi.fn(async () => [
+          { id: 'a/file', mode: 'batch' },
+          { id: 'a/either', mode: 'both' },
+          { id: 'a/live', mode: 'realtime' },
+        ]),
+      }) as never,
+    });
+
+    const output = lines.join('\n');
+    expect(output).toContain('a/file');
+    expect(output).toContain('a/either');
+    expect(output).not.toContain('a/live');
+  });
+});
+
 describe('ot jobs', () => {
   it('shows the failure code next to a failed job', async () => {
     await jobs({ configDir: dir, log, client: client() as never });

@@ -2,6 +2,7 @@ import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { JobFailedError } from '@opentranscription/sdk';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { saveCredential } from '../credentials.js';
@@ -11,6 +12,8 @@ let dir: string;
 let audio: string;
 let lines: string[];
 const log = (line: string) => lines.push(line);
+let notes: string[];
+const progress = (line: string) => notes.push(line);
 
 const segments = [
   { start: 0, end: 4, text: 'Welcome to the show.', speaker: 'A' },
@@ -42,6 +45,7 @@ beforeEach(async () => {
     scopes: ['transcriptions:read', 'transcriptions:write'],
   });
   lines = [];
+  notes = [];
 });
 
 describe('ot transcribe', () => {
@@ -50,6 +54,7 @@ describe('ot transcribe', () => {
       file: audio,
       configDir: dir,
       log,
+      progress,
       client: fakeClient() as never,
     });
 
@@ -73,6 +78,7 @@ describe('ot transcribe', () => {
       file: audio,
       configDir: dir,
       log,
+      progress,
       client: fakeClient() as never,
     });
 
@@ -87,6 +93,7 @@ describe('ot transcribe', () => {
       file: audio,
       configDir: dir,
       log,
+      progress,
       client: fakeClient({
         transcript: { text: 'Just one voice.', segments: plain },
       }) as never,
@@ -105,6 +112,7 @@ describe('ot transcribe', () => {
       file: audio,
       configDir: dir,
       log,
+      progress,
       client: fakeClient() as never,
     });
 
@@ -117,6 +125,7 @@ describe('ot transcribe', () => {
       file: audio,
       configDir: dir,
       log,
+      progress,
       client: fakeClient({
         transcript: {
           text: long,
@@ -140,6 +149,7 @@ describe('ot transcribe', () => {
       file: audio,
       configDir: dir,
       log,
+      progress,
       client: fakeClient({
         metadata: {
           quality_warning: {
@@ -163,6 +173,7 @@ describe('ot transcribe', () => {
       file: audio,
       configDir: dir,
       log,
+      progress,
       client: fakeClient({
         transcript: { text: '', segments: [] },
         metadata: {
@@ -190,6 +201,7 @@ describe('ot transcribe', () => {
         orgId: 'org-other',
         configDir: dir,
         log,
+        progress,
         client: fakeClient() as never,
       })
     ).rejects.toThrow(/ot login --org org-other/);
@@ -202,6 +214,7 @@ describe('ot transcribe', () => {
       model: 'auto/best',
       configDir: dir,
       log,
+      progress,
       client: client as never,
     });
 
@@ -219,6 +232,7 @@ describe('ot transcribe — vocabulary', () => {
       file: audio,
       configDir: dir,
       log,
+      progress,
       vocab: 'Kubernetes, Grafana ,Postgres',
       client: client as never,
     });
@@ -235,6 +249,7 @@ describe('ot transcribe — vocabulary', () => {
       file: audio,
       configDir: dir,
       log,
+      progress,
       vocab: 'Kubernetes,,Grafana,',
       client: client as never,
     });
@@ -251,6 +266,7 @@ describe('ot transcribe — vocabulary', () => {
       file: audio,
       configDir: dir,
       log,
+      progress,
       vocabList: '3f1c9a2e-0000-4000-8000-000000000001',
       client: client as never,
     });
@@ -267,6 +283,7 @@ describe('ot transcribe — vocabulary', () => {
       file: audio,
       configDir: dir,
       log,
+      progress,
       client: client as never,
     });
 
@@ -292,6 +309,7 @@ describe('ot transcribe — unreadable input', () => {
         file: missing,
         configDir: dir,
         log,
+        progress,
         client: client as never,
       })
     ).rejects.toThrow(`No such file: ${missing}`);
@@ -304,6 +322,7 @@ describe('ot transcribe — unreadable input', () => {
       file: audio,
       configDir: dir,
       log,
+      progress,
       noWordTimestamps: true,
       client: off as never,
     });
@@ -317,6 +336,7 @@ describe('ot transcribe — unreadable input', () => {
       file: audio,
       configDir: dir,
       log,
+      progress,
       client: silent as never,
     });
 
@@ -334,6 +354,7 @@ describe('ot transcribe — unreadable input', () => {
       file: audio,
       configDir: dir,
       log,
+      progress,
       outDir,
       client: fakeClient() as never,
     });
@@ -351,6 +372,7 @@ describe('ot transcribe — unreadable input', () => {
         file: audio,
         configDir: dir,
         log,
+        progress,
         outDir: audio,
         client: client as never,
       })
@@ -365,5 +387,97 @@ describe('ot transcribe — unreadable input', () => {
       transcribe({ file: dir, configDir: dir, log, client: client as never })
     ).rejects.toThrow(`${dir} is a folder. Pass an audio file.`);
     expect(client.transcribe).not.toHaveBeenCalled();
+  });
+});
+
+describe('ot transcribe — while waiting and after', () => {
+  it('reports the job id before waiting, apart from the result', async () => {
+    const client = fakeClient();
+    client.waitForJob.mockImplementation(async () => {
+      throw new TypeError('fetch failed');
+    });
+
+    await expect(
+      transcribe({
+        file: audio,
+        configDir: dir,
+        log,
+        progress,
+        client: client as never,
+      })
+    ).rejects.toThrow();
+
+    expect(notes.join('\n')).toContain('job-1');
+    expect(notes.at(-1)).toContain('ot show job-1');
+    expect(lines).toEqual([]);
+  });
+
+  it('does not call a failed job still running', async () => {
+    const client = fakeClient();
+    client.waitForJob.mockImplementation(async () => {
+      throw new JobFailedError({ id: 'job-1', status: 'failed' });
+    });
+
+    await expect(
+      transcribe({
+        file: audio,
+        configDir: dir,
+        log,
+        progress,
+        client: client as never,
+      })
+    ).rejects.toThrow(JobFailedError);
+
+    expect(notes.join('\n')).not.toContain('still running');
+  });
+
+  it('fails a cancelled job and writes no empty transcript', async () => {
+    await expect(
+      transcribe({
+        file: audio,
+        configDir: dir,
+        log,
+        progress,
+        client: fakeClient({ status: 'cancelled', transcript: null }) as never,
+      })
+    ).rejects.toThrow(/cancelled.*job-1/);
+
+    await expect(
+      readFile(join(dir, 'interview.transcript.md'), 'utf8')
+    ).rejects.toThrow();
+  });
+
+  it('refuses an empty file before uploading', async () => {
+    await writeFile(audio, '');
+    const client = fakeClient();
+
+    await expect(
+      transcribe({
+        file: audio,
+        configDir: dir,
+        log,
+        progress,
+        client: client as never,
+      })
+    ).rejects.toThrow('is empty');
+    expect(client.transcribe).not.toHaveBeenCalled();
+  });
+
+  it('puts the job id on the receipt, for `ot show`', async () => {
+    const long = 'word '.repeat(20_000);
+    await transcribe({
+      file: audio,
+      configDir: dir,
+      log,
+      progress,
+      client: fakeClient({
+        transcript: {
+          text: long,
+          segments: [{ start: 0, end: 9, text: long }],
+        },
+      }) as never,
+    });
+
+    expect(lines.join('\n')).toMatch(/^job +job-1$/m);
   });
 });

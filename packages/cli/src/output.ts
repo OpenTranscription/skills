@@ -103,12 +103,14 @@ const pad = (value: number, width = 2): string =>
   String(Math.floor(value)).padStart(width, '0');
 
 const timestamp = (seconds: number, msSeparator: ',' | '.'): string => {
-  const hours = Math.floor(seconds / 3600);
-  const minutes = Math.floor((seconds % 3600) / 60);
-  const secs = Math.floor(seconds % 60);
-  const ms = Math.round((seconds - Math.floor(seconds)) * 1000);
+  // Round once, before splitting. Rounding only the fraction turned 1.9996 into
+  // `00:00:01,1000`, which is not a valid subtitle timestamp.
+  const total = Math.round(seconds * 1000);
+  const hours = Math.floor(total / 3_600_000);
+  const minutes = Math.floor((total % 3_600_000) / 60_000);
+  const secs = Math.floor((total % 60_000) / 1000);
 
-  return `${pad(hours)}:${pad(minutes)}:${pad(secs)}${msSeparator}${pad(ms, 3)}`;
+  return `${pad(hours)}:${pad(minutes)}:${pad(secs)}${msSeparator}${pad(total % 1000, 3)}`;
 };
 
 // Cues are separated by a BLANK line, and the file ends with a single newline.
@@ -147,6 +149,8 @@ export type SummarizeInput = {
   artifacts: Record<string, string>;
   durationSeconds: number;
   model: string;
+  /** Printed on the receipt, because `ot show` needs it. */
+  jobId?: string;
 };
 
 export type Summary = { inline: boolean; body: string };
@@ -178,6 +182,7 @@ export const summarize = (input: SummarizeInput): Summary => {
     lines.push(`${speakers.size} speakers`, '');
   }
 
+  if (input.jobId) lines.push(`${'job'.padEnd(10)} ${input.jobId}`);
   for (const [name, path] of Object.entries(input.artifacts)) {
     lines.push(`${name.padEnd(10)} ${path}`);
   }

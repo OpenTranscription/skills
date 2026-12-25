@@ -27,6 +27,7 @@ $ ot transcribe meeting.mp3
 
 3 speakers
 
+job        3f1c9a52-7d1e-4c8b-9a06-5b2e8d74c1f0
 transcript meeting.transcript.md
 json       meeting.json
 srt        meeting.srt
@@ -43,6 +44,10 @@ transcript would have cost it, and it knows where to look. Short recordings
 print inline instead, because a receipt for eight seconds of audio is worse
 than the audio. Either way, a result the platform's quality gate flagged opens
 with a `Warning:` line that says why and whether it was charged.
+
+Progress goes to stderr and names the job id before the wait starts. If the
+connection drops or you stop the command, the job keeps running: read it later
+with `ot show <job-id>`.
 
 ## Commands
 

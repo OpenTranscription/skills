@@ -73,6 +73,9 @@ export const show = async (options: ShowOptions): Promise<number> => {
       return 0;
     }
     log(`Job ${options.jobId} has no transcript (status: ${job.status}).`);
+    if (job.error) {
+      log(job.error_code ? `${job.error} (${job.error_code})` : job.error);
+    }
     return 1;
   }
 

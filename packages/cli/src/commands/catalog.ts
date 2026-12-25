@@ -96,7 +96,11 @@ export const models = async (
   const log = options.log ?? ((line: string) => console.log(line));
   const client = await catalogClient(options);
 
-  let catalog: CatalogModel[] = await client.listModels();
+  // Realtime-only models take a live stream. The API refuses them for a file,
+  // so listing them would offer ids that `ot transcribe` cannot use.
+  let catalog: CatalogModel[] = (await client.listModels()).filter(
+    (model) => model.mode !== 'realtime'
+  );
 
   if (options.language) {
     const wanted = options.language.toLowerCase();

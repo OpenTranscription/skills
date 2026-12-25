@@ -1,7 +1,7 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, dirname, extname, join } from 'node:path';
 
-import { OpenTranscription } from '@opentranscription/sdk';
+import { JobFailedError, OpenTranscription } from '@opentranscription/sdk';
 
 import {
   defaultConfigDir,
@@ -32,6 +32,8 @@ export type TranscribeOptions = {
   outDir?: string | undefined;
   configDir?: string;
   log?: (line: string) => void;
+  /** Progress goes to stderr, so piping stdout still yields only the result. */
+  progress?: (line: string) => void;
   /** Injected by tests so the whole command can run without a network. */
   client?: Pick<OpenTranscription, 'transcribe' | 'waitForJob'>;
 };
@@ -55,15 +57,16 @@ const parseVocab = (raw: string): string[] =>
     .filter((word) => word.length > 0);
 
 /**
- * The two ways a path goes wrong before any money is spent. Node's errno
+ * The ways a path goes wrong before any money is spent. Node's errno
  * strings (`ENOENT: no such file or directory, open '...'`) are exact but not
  * sentences; the bin entry prints `error.message` as-is, so the message IS the
  * user-facing line. Anything else (EACCES, EMFILE) is rare enough to pass
  * through unchanged.
  */
 const readAudio = async (file: string): Promise<Buffer> => {
+  let bytes: Buffer;
   try {
-    return await readFile(file);
+    bytes = await readFile(file);
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
     if (code === 'ENOENT') {
@@ -76,6 +79,8 @@ const readAudio = async (file: string): Promise<Buffer> => {
     }
     throw error;
   }
+  if (bytes.length === 0) throw new Error(`${file} is empty.`);
+  return bytes;
 };
 
 /**
@@ -125,6 +130,7 @@ export const transcribe = async (
   options: TranscribeOptions
 ): Promise<number> => {
   const log = options.log ?? ((line: string) => console.log(line));
+  const progress = options.progress ?? ((line: string) => console.error(line));
   const dir = options.configDir ?? defaultConfigDir();
 
   const store = await loadCredentials(dir);
@@ -141,6 +147,7 @@ export const transcribe = async (
   const fileName = basename(options.file);
   if (options.outDir) await makeOutDir(options.outDir);
 
+  progress(`Uploading ${fileName}...`);
   const job = await client.transcribe({
     file: bytes,
     fileName,
@@ -155,7 +162,22 @@ export const transcribe = async (
     ...(options.vocabList ? { vocabularyListId: options.vocabList } : {}),
   });
 
-  const finished = await client.waitForJob(job.id);
+  // Printed before the wait: if the connection drops or the user stops the
+  // command, the job keeps running and this id is how they get the result.
+  progress(`Transcribing... (job ${job.id})`);
+  const finished = await client.waitForJob(job.id).catch((error: unknown) => {
+    // Only the wait broke. Running the command again would pay for the same
+    // audio twice, so say where the result will be instead.
+    if (!(error instanceof JobFailedError)) {
+      progress(
+        `Lost contact, but the job is still running. Do not transcribe the file again: read it with \`ot show ${job.id}\`.`
+      );
+    }
+    throw error;
+  });
+  if (finished.status === 'cancelled') {
+    throw new Error(`The transcription was cancelled (job ${job.id}).`);
+  }
 
   const transcript = (finished.transcript ?? {}) as TranscriptPayload;
   const segments = transcript.segments ?? [];
@@ -193,6 +215,7 @@ export const transcribe = async (
     text,
     artifacts,
     durationSeconds,
+    jobId: job.id,
     model: String(finished.model_id ?? options.model ?? 'auto'),
   });
 

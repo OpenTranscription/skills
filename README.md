@@ -129,6 +129,7 @@ $ ot transcribe meeting.mp3
 
 3 speakers
 
+job        3f1c9a52-7d1e-4c8b-9a06-5b2e8d74c1f0
 transcript meeting.transcript.md
 json       meeting.json
 srt        meeting.srt
