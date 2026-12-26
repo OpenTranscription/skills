@@ -52,7 +52,7 @@ export const describeError = (error: unknown): string => {
   }
   if (error instanceof ApiError && error.status === 401) {
     if (process.env.OT_API_KEY?.trim()) {
-      return `${error.message}. OT_API_KEY is set and is used unless you pass --org. Replace it, or unset it to use your saved sign-in.`;
+      return `${error.message}. The key came from OT_API_KEY: replace it, or unset it to use your saved sign-in. If you passed --org, the saved sign-in was used instead: run \`ot login --org <id>\` to renew it.`;
     }
     return `${error.message}. Run \`ot login\` to sign in again. If you use several workspaces, name the one to renew: \`ot login --org <id>\`.`;
   }

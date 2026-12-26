@@ -759,6 +759,44 @@ describe('waitForJob', () => {
     expect(waits.reduce((a, b) => a + b, 0)).toBe(60_000);
   });
 
+  it('does not wait on an address that can never work', async () => {
+    const waits: number[] = [];
+    const job = new OpenTranscription({
+      apiKey: 'ot_test',
+      baseUrl: 'not a url',
+      sleep: async (ms) => {
+        waits.push(ms);
+      },
+    }).waitForJob('job-1');
+
+    await expect(job).rejects.toThrow();
+    expect(waits).toEqual([]);
+  });
+
+  it.each(['while a poll fails', 'while waiting to reconnect'])(
+    'stops at once when aborted %s',
+    async (when) => {
+      const controller = new AbortController();
+      let polls = 0;
+      const job = new OpenTranscription({
+        apiKey: 'ot_test',
+        fetch: (async () => {
+          polls += 1;
+          if (when === 'while a poll fails') controller.abort();
+          throw dropped;
+        }) as unknown as typeof fetch,
+        // Never resolves: only the abort can end this wait.
+        sleep: () => {
+          setTimeout(() => controller.abort(), 0);
+          return new Promise(() => {});
+        },
+      }).waitForJob('job-1', { signal: controller.signal });
+
+      await expect(job).rejects.toThrow('Aborted');
+      expect(polls).toBe(1);
+    }
+  );
+
   it('does not retry an answer that will not change', async () => {
     const { result, waits } = await waitWith([
       () => json({ error: 'Not found' }, 404),

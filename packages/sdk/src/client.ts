@@ -357,7 +357,22 @@ const POLL_RETRY_DELAYS_MS = [1_000, 2_000, 4_000, 8_000, 15_000, 30_000];
 const isTransient = (error: unknown): boolean =>
   error instanceof ApiError
     ? error.status >= 500
-    : !(error instanceof Error && error.name === 'AbortError');
+    : !(
+        error instanceof Error &&
+        (error.name === 'AbortError' ||
+          (error.cause as { code?: unknown } | undefined)?.code ===
+            'ERR_INVALID_URL')
+      );
+
+/** Resolves early when the caller aborts, which the longer waits need. */
+const untilAborted = (signal: AbortSignal | undefined): Promise<void>[] =>
+  signal
+    ? [
+        new Promise((resolve) =>
+          signal.addEventListener('abort', () => resolve(), { once: true })
+        ),
+      ]
+    : [];
 
 /**
  * `Retry-After` is seconds; `X-RateLimit-Reset` is an epoch second. Fall back to
@@ -564,10 +579,16 @@ export class OpenTranscription {
       try {
         job = await this.getJob(id);
       } catch (error) {
+        if (options.signal?.aborted) {
+          throw new Error('Aborted', { cause: error });
+        }
         const delay = POLL_RETRY_DELAYS_MS[failures];
         if (delay === undefined || !isTransient(error)) throw error;
         failures += 1;
-        await this.#sleep(delay);
+        await Promise.race([
+          this.#sleep(delay),
+          ...untilAborted(options.signal),
+        ]);
         continue;
       }
       failures = 0;

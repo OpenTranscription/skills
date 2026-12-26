@@ -114,13 +114,13 @@ describe('describeError', () => {
 describe('describeError with OT_API_KEY set', () => {
   afterEach(() => vi.unstubAllEnvs());
 
-  it('points a refused key at the variable, not at ot login', () => {
+  it('points a refused key at the variable, or at the --org sign-in', () => {
     vi.stubEnv('OT_API_KEY', 'ot_env_key');
 
     const text = describeError(new ApiError('Invalid API key', 401));
 
     expect(text).toContain('OT_API_KEY');
-    expect(text).not.toContain('ot login');
+    expect(text).toContain('ot login --org <id>');
     expect(text).not.toContain('ot_env_key');
   });
 });
