@@ -70,7 +70,8 @@ ot show <job-id> --from 12:30 --to 18:00
 
 The slicing happens in the CLI: `ot show` fetches the job and prints only the
 range you asked for. The bytes land in this process instead of in your agent's
-context, and re-reading a section never re-transcribes anything.
+context, and re-reading a section never re-transcribes anything. Some models
+return no timestamps; a range cannot be applied to those, and `ot show` says so.
 
 When the platform's quality gate flagged a result as empty, sparse, or in a
 language the model does not support, `ot show` prints the same `Warning:` line

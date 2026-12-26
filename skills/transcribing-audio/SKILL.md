@@ -140,6 +140,8 @@ cases:
   listed, read that job instead of paying for a second one
 - **`takes one file, but got N`** → nothing ran; run the command once per file,
   and quote a path that contains spaces
+- **`This transcript has no timestamps`** → `--from`/`--to` cannot be used on that
+  job; search the saved transcript file, or run `ot show <id>` without a range
 - **`No such file: <path>`** → the path is wrong; relative paths resolve from
   the current directory
 - **`<path> is a folder. Pass an audio file.`** → the command takes one file;

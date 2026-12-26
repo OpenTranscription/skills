@@ -204,3 +204,34 @@ describe('ot show', () => {
     );
   });
 });
+
+describe('ot show on a transcript without timestamps', () => {
+  const untimed = () =>
+    client({ transcript: { text: 'the words', segments: [] } });
+  const run = (range: { from?: string; to?: string }) =>
+    show({
+      jobId: 'job-1',
+      ...range,
+      configDir: dir,
+      log,
+      client: untimed() as never,
+    });
+
+  it.each([{ from: '0:30' }, { to: '1:30' }])(
+    'says %o cannot be applied instead of ignoring it',
+    async (range) => {
+      expect(await run(range)).toBe(1);
+      expect(lines.join('\n')).toContain('no timestamps');
+      expect(lines.join('\n')).not.toContain('the words');
+    }
+  );
+
+  it('still prints all of it when no range is given', async () => {
+    expect(await run({})).toBe(0);
+    expect(lines).toEqual(['the words']);
+  });
+
+  it('refuses a bad timecode there too', async () => {
+    await expect(run({ from: 'half past' })).rejects.toThrow(/timecode/);
+  });
+});
