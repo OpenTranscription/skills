@@ -364,15 +364,23 @@ const isTransient = (error: unknown): boolean =>
             'ERR_INVALID_URL')
       );
 
-/** Resolves early when the caller aborts, which the longer waits need. */
-const untilAborted = (signal: AbortSignal | undefined): Promise<void>[] =>
-  signal
-    ? [
-        new Promise((resolve) =>
-          signal.addEventListener('abort', () => resolve(), { once: true })
-        ),
-      ]
-    : [];
+/** `wait`, cut short when the caller aborts: the longer waits need it. */
+const unlessAborted = async (
+  wait: Promise<void>,
+  signal: AbortSignal | undefined
+): Promise<void> => {
+  if (!signal) return wait;
+  let stop = () => {};
+  const aborted = new Promise<void>((resolve) => {
+    stop = resolve;
+    signal.addEventListener('abort', stop);
+  });
+  try {
+    await Promise.race([wait, aborted]);
+  } finally {
+    signal.removeEventListener('abort', stop);
+  }
+};
 
 /**
  * `Retry-After` is seconds; `X-RateLimit-Reset` is an epoch second. Fall back to
@@ -585,10 +593,7 @@ export class OpenTranscription {
         const delay = POLL_RETRY_DELAYS_MS[failures];
         if (delay === undefined || !isTransient(error)) throw error;
         failures += 1;
-        await Promise.race([
-          this.#sleep(delay),
-          ...untilAborted(options.signal),
-        ]);
+        await unlessAborted(this.#sleep(delay), options.signal);
         continue;
       }
       failures = 0;

@@ -1,4 +1,4 @@
-import { describe, expect, expectTypeOf, it } from 'vitest';
+import { describe, expect, expectTypeOf, it, vi } from 'vitest';
 
 import {
   ApiError,
@@ -796,6 +796,26 @@ describe('waitForJob', () => {
       expect(polls).toBe(1);
     }
   );
+
+  it('leaves nothing listening on the signal after a reconnect', async () => {
+    const { signal } = new AbortController();
+    const added = vi.spyOn(signal, 'addEventListener');
+    const removed = vi.spyOn(signal, 'removeEventListener');
+    let polls = 0;
+
+    await new OpenTranscription({
+      apiKey: 'ot_test',
+      fetch: (async () => {
+        polls += 1;
+        if (polls < 4) throw dropped;
+        return json({ id: 'job-1', status: 'completed' });
+      }) as unknown as typeof fetch,
+      sleep: async () => {},
+    }).waitForJob('job-1', { signal });
+
+    expect(added).toHaveBeenCalledTimes(3);
+    expect(removed.mock.calls).toEqual(added.mock.calls);
+  });
 
   it('does not retry an answer that will not change', async () => {
     const { result, waits } = await waitWith([
