@@ -142,7 +142,8 @@ export type TranscribeInput = {
    * word that mattered. Up to 1000 entries, 100 characters each.
    *
    * Only models whose `capabilities.features` include `custom_vocabulary` use
-   * it; the rest ignore it rather than failing.
+   * it. One you name ignores it otherwise; `auto/*` picks only among models that
+   * can use it, which can change the model and its price.
    */
   customWords?: string[];
 

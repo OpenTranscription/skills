@@ -83,8 +83,10 @@ English words does not help and can bias the model toward them.
 For a list the user maintains in the web app, pass its id instead:
 `--vocab-list <id>`. Both can be given; they are merged.
 
-Not every model supports this. A model that does not will ignore the words
-instead of failing, so passing them is always safe.
+Not every model supports this. A model you name with `--model` ignores the words
+when it cannot use them. With `auto/*`, they limit the choice to models that can,
+so the run may use a different model, at a different price, than it would without
+them. If the user needs a specific model, name it.
 
 ## Reading the output
 
