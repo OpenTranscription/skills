@@ -233,6 +233,21 @@ async def test_wait_for_job_raises_with_the_failure_code() -> None:
 
 
 @respx.mock
+async def test_wait_for_job_survives_a_dropped_connection() -> None:
+    respx.get(f"{BASE}/api/v1/transcriptions/job-1").mock(
+        side_effect=[
+            httpx.ConnectError("down"),
+            httpx.Response(200, json={"id": "job-1", "status": "completed"}),
+        ]
+    )
+
+    async with client() as ot:
+        job = await ot.wait_for_job("job-1")
+
+    assert job["status"] == "completed"
+
+
+@respx.mock
 async def test_waits_out_a_429() -> None:
     slept: list[float] = []
 

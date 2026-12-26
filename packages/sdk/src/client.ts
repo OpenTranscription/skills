@@ -346,6 +346,17 @@ const sleep = (ms: number) =>
 /** How many times a 429 is waited out before the caller hears about it. */
 const RATE_LIMIT_RETRIES = 4;
 const AUDIO_INSPECTION_RETRY_DELAYS_MS = [500, 1_000];
+/** Waits between reconnects while polling: about a minute before giving up. */
+const POLL_RETRY_DELAYS_MS = [1_000, 2_000, 4_000, 8_000, 15_000, 30_000];
+
+/**
+ * Whether a failed poll says nothing about the job: the connection dropped, or
+ * the server failed to answer. A 4xx is an answer and will not change.
+ */
+const isTransient = (error: unknown): boolean =>
+  error instanceof ApiError
+    ? error.status >= 500
+    : !(error instanceof Error && error.name === 'AbortError');
 
 /**
  * `Retry-After` is seconds; `X-RateLimit-Reset` is an epoch second. Fall back to
@@ -415,8 +426,10 @@ export class OpenTranscription {
       // with a 200 HTML page. Returning `{}` as `T` here made `listModels()`
       // come back empty with nothing to explain why. A non-JSON *error* body
       // is still tolerated: the status alone is enough to build the ApiError.
-      const body = (await response.json().catch(() => {
+      const body = (await response.json().catch((error: unknown) => {
         if (!response.ok) return {};
+        // Anything but a parse failure means the connection dropped mid-body.
+        if ((error as Error | undefined)?.name !== 'SyntaxError') throw error;
         const contentType =
           response.headers.get('content-type') ?? 'an unknown content type';
         throw new ApiError(
@@ -533,14 +546,30 @@ export class OpenTranscription {
     return this.#api<Job>(`/api/v1/transcriptions/${encodeURIComponent(id)}`);
   }
 
-  /** Poll until the job finishes. Throws `JobFailedError` if it failed. */
+  /**
+   * Poll until the job finishes. Throws `JobFailedError` if it failed.
+   *
+   * A dropped connection or a 5xx is retried for about a minute, counted afresh
+   * after every answer. Only this read is repeated, never the paid submit.
+   */
   async waitForJob(id: string, options: WaitOptions = {}): Promise<Job> {
     const interval = options.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS;
+    let failures = 0;
 
     for (;;) {
       if (options.signal?.aborted) throw new Error('Aborted');
 
-      const job = await this.getJob(id);
+      let job: Job;
+      try {
+        job = await this.getJob(id);
+      } catch (error) {
+        const delay = POLL_RETRY_DELAYS_MS[failures];
+        if (delay === undefined || !isTransient(error)) throw error;
+        failures += 1;
+        await this.#sleep(delay);
+        continue;
+      }
+      failures = 0;
 
       if (TERMINAL.has(job.status)) {
         if (job.status === 'failed') throw new JobFailedError(job);

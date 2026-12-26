@@ -360,6 +360,51 @@ class TestWaitForJob:
 
         assert job["status"] == "cancelled"
 
+    @respx.mock
+    def test_survives_dropped_connections_and_5xx(self) -> None:
+        slept: list[float] = []
+        route = respx.get(f"{BASE}/api/v1/transcriptions/job-1").mock(
+            side_effect=[
+                httpx.ConnectError("down"),
+                httpx.RemoteProtocolError("cut off"),
+                httpx.Response(502, text="Bad gateway"),
+                httpx.Response(200, json={"id": "job-1", "status": "processing"}),
+                httpx.ReadTimeout("slow"),
+                httpx.Response(200, json={"id": "job-1", "status": "completed"}),
+            ]
+        )
+
+        job = client(sleep=slept.append).wait_for_job("job-1", poll_interval=7)
+
+        assert job["status"] == "completed"
+        # The count starts again after an answer, so the last drop waits 1 s.
+        assert slept == [1, 2, 4, 7, 1]
+        assert route.call_count == 6
+
+    @respx.mock
+    def test_gives_up_after_about_a_minute(self) -> None:
+        slept: list[float] = []
+        respx.get(f"{BASE}/api/v1/transcriptions/job-1").mock(
+            side_effect=httpx.ConnectError("down")
+        )
+
+        with pytest.raises(httpx.ConnectError):
+            client(sleep=slept.append).wait_for_job("job-1")
+
+        assert sum(slept) == 60
+
+    @respx.mock
+    def test_does_not_retry_an_answer_that_will_not_change(self) -> None:
+        slept: list[float] = []
+        respx.get(f"{BASE}/api/v1/transcriptions/job-1").mock(
+            return_value=httpx.Response(404, json={"error": "Not found"})
+        )
+
+        with pytest.raises(ApiError):
+            client(sleep=slept.append).wait_for_job("job-1")
+
+        assert slept == []
+
 
 class TestReads:
     @respx.mock

@@ -28,6 +28,9 @@ RATE_LIMIT_RETRIES = 4
 #: Seconds between create attempts after an audio inspection failure.
 AUDIO_INSPECTION_RETRY_DELAYS = (0.5, 1.0)
 
+#: Seconds between reconnects in `wait_for_job`: about a minute before giving up.
+POLL_RETRY_DELAYS = (1.0, 2.0, 4.0, 8.0, 15.0, 30.0)
+
 #: Longest we will honour an `X-RateLimit-Reset` for, in seconds.
 MAX_RATE_LIMIT_WAIT = 60.0
 
@@ -101,6 +104,25 @@ class NotGiven:
 
 
 NOT_GIVEN = NotGiven()
+
+
+def poll_retry_delay(error: Exception, failures: int) -> float | None:
+    """How long to wait after a failed poll, or `None` to raise it.
+
+    A dropped connection or a 5xx says nothing about the job. A 4xx is an answer
+    and will not change.
+    """
+    transient = (
+        error.status >= 500
+        if isinstance(error, ApiError)
+        else isinstance(
+            error,
+            (httpx.NetworkError, httpx.TimeoutException, httpx.RemoteProtocolError),
+        )
+    )
+    if not transient or failures >= len(POLL_RETRY_DELAYS):
+        return None
+    return POLL_RETRY_DELAYS[failures]
 
 
 def content_type_for(file_name: str) -> str:

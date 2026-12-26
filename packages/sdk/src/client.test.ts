@@ -704,4 +704,67 @@ describe('waitForJob', () => {
     expect(job.status).toBe('completed');
     expect(waits).toEqual([30_000, 30_000]);
   });
+
+  /** Answers each poll in turn; an Error is thrown as `fetch` would. */
+  const waitWith = async (answers: (Error | (() => Response))[]) => {
+    const waits: number[] = [];
+    const seen: string[] = [];
+    const job = new OpenTranscription({
+      apiKey: 'ot_test',
+      baseUrl: 'https://api.test',
+      fetch: (async (url: string, init?: RequestInit) => {
+        seen.push(`${init?.method ?? 'GET'} ${new URL(url).pathname}`);
+        const answer = answers[Math.min(seen.length, answers.length) - 1]!;
+        if (answer instanceof Error) throw answer;
+        return answer();
+      }) as typeof fetch,
+      sleep: async (ms) => {
+        waits.push(ms);
+      },
+    }).waitForJob('job-1', { pollIntervalMs: 7 });
+    return { result: await job.catch((e: unknown) => e), waits, seen };
+  };
+  const dropped = new TypeError('fetch failed');
+  const status = (value: string) => () => json({ id: 'job-1', status: value });
+  const cutOff = () =>
+    new Response(
+      new ReadableStream({
+        start: (c) => c.error(new TypeError('terminated')),
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } }
+    );
+
+  it('survives dropped connections, cut-off bodies and 5xx', async () => {
+    const { result, waits, seen } = await waitWith([
+      dropped,
+      cutOff,
+      () => json({ error: 'Bad gateway' }, 502),
+      status('processing'),
+      dropped,
+      status('completed'),
+    ]);
+
+    expect(result).toMatchObject({ status: 'completed' });
+    // The count starts again after an answer, so the second drop waits 1 s.
+    expect(waits).toEqual([1_000, 2_000, 4_000, 7, 1_000]);
+    expect(new Set(seen)).toEqual(
+      new Set(['GET /api/v1/transcriptions/job-1'])
+    );
+  });
+
+  it('gives up with the original error after about a minute', async () => {
+    const { result, waits } = await waitWith([dropped]);
+
+    expect(result).toBe(dropped);
+    expect(waits.reduce((a, b) => a + b, 0)).toBe(60_000);
+  });
+
+  it('does not retry an answer that will not change', async () => {
+    const { result, waits } = await waitWith([
+      () => json({ error: 'Not found' }, 404),
+    ]);
+
+    expect(result).toMatchObject({ status: 404 });
+    expect(waits).toEqual([]);
+  });
 });

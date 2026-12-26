@@ -24,6 +24,7 @@ from ._core import (
     error_body,
     job_or_raise,
     normalize_base_url,
+    poll_retry_delay,
     resolve_file,
     retry_after_seconds,
     success_body,
@@ -268,9 +269,25 @@ class OpenTranscription:
     def wait_for_job(
         self, job_id: str, *, poll_interval: float = DEFAULT_POLL_INTERVAL
     ) -> Job:
-        """Poll until the job finishes. Raises `JobFailedError` if it failed."""
+        """Poll until the job finishes. Raises `JobFailedError` if it failed.
+
+        A dropped connection or a 5xx is retried for about a minute, counted
+        afresh after every answer. Only this read is repeated, never the paid
+        submit.
+        """
+        failures = 0
         while True:
-            done = job_or_raise(self.get_job(job_id))
+            try:
+                job = self.get_job(job_id)
+            except (ApiError, httpx.HTTPError) as error:
+                delay = poll_retry_delay(error, failures)
+                if delay is None:
+                    raise
+                failures += 1
+                self._sleep(delay)
+                continue
+            failures = 0
+            done = job_or_raise(job)
             if done is not None:
                 return done
             self._sleep(poll_interval)
