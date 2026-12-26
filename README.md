@@ -215,6 +215,9 @@ Each API key belongs to exactly one workspace, so `ot` stores one key per
 workspace. If you have not logged into the workspace a command names, it stops
 and says so. It will never quietly fall back to another one.
 
+Where no browser is available, such as CI, set `OT_API_KEY` instead of running
+`ot login`. It takes priority over a saved sign-in unless you pass `--org`.
+
 ## Using the SDK
 
 ### TypeScript

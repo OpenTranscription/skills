@@ -31,7 +31,8 @@ Then check for a signed-in account:
 ot whoami
 ```
 
-If it says "Not signed in", run `ot login`. It prints a code and a URL and waits
+If it mentions `OT_API_KEY`, a key is already set in the environment: carry on.
+Never print that variable. If it says "Not signed in", run `ot login`. It prints a code and a URL and waits
 for the user to approve in a browser. **This needs a human.** Show them the code
 and the URL from the output and wait. Do not try to complete it yourself.
 
@@ -122,6 +123,8 @@ The command exits non-zero and prints one sentence saying what to do. Common
 cases:
 
 - **not signed in** → `ot login`
+- **the message names `OT_API_KEY`** → that key was refused or is malformed; tell
+  the user, and do not print it or unset it yourself
 - **no credential for that workspace** → `ot login --org <id>`; never retry with
   a different workspace, the command refuses on purpose
 - **out of credits or free minutes** → give the user the printed `Add credits`

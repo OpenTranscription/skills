@@ -45,9 +45,9 @@ print inline instead, because a receipt for eight seconds of audio is worse
 than the audio. Either way, a result the platform's quality gate flagged opens
 with a `Warning:` line that says why and whether it was charged.
 
-Progress goes to stderr and names the job id before the wait starts. If the
-connection drops or you stop the command, the job keeps running: read it later
-with `ot show <job-id>`.
+Progress goes to stderr and names the job id before the wait starts. A brief
+drop in the connection is waited out for about a minute. After that, or if you
+stop the command, the job keeps running: read it later with `ot show <job-id>`.
 
 ## Commands
 
@@ -97,6 +97,7 @@ per workspace in `~/.config/opentranscription/`, mode `0600`.
 
 ## Environment
 
+- `OT_API_KEY` is used instead of the saved sign-in, for CI and other places without a browser. `--org` still picks a saved sign-in. The key decides which workspace is billed.
 - `OT_API_URL` points at a different API host. Defaults to `https://opentranscription.io`.
 - `OT_CONFIG_DIR` sets where credentials live. Defaults to `$XDG_CONFIG_HOME/opentranscription`, or `~/.config/opentranscription`.
 

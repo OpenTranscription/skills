@@ -3,7 +3,7 @@ import { OpenTranscription } from '@opentranscription/sdk';
 import {
   defaultConfigDir,
   loadCredentials,
-  resolveCredential,
+  resolveApiKey,
 } from '../credentials.js';
 import { apiBaseUrl } from '../env.js';
 import { describeWarning, type Segment } from '../output.js';
@@ -48,12 +48,15 @@ export const show = async (options: ShowOptions): Promise<number> => {
       const store = await loadCredentials(
         options.configDir ?? defaultConfigDir()
       );
-      const credential = resolveCredential(store, { orgId: options.orgId });
       return new OpenTranscription({
-        apiKey: credential.apiKey,
+        apiKey: resolveApiKey(store, { orgId: options.orgId }),
         baseUrl: apiBaseUrl(),
       });
     })());
+
+  // Read before the request, so a bad timecode fails whatever the job holds.
+  const from = options.from ? parseTimecode(options.from) : 0;
+  const to = options.to ? parseTimecode(options.to) : Number.POSITIVE_INFINITY;
 
   const job = await client.getJob(options.jobId);
   const transcript = (job.transcript ?? {}) as {
@@ -68,6 +71,14 @@ export const show = async (options: ShowOptions): Promise<number> => {
   if (warning) log(describeWarning(warning));
 
   if (segments.length === 0) {
+    if (transcript.text && (options.from || options.to)) {
+      // Printing all of it would hand the caller the bulk they asked to avoid,
+      // under a range it does not match.
+      log(
+        `This transcript has no timestamps, so --from and --to cannot be used. Run \`ot show ${options.jobId}\` to read all of it.`
+      );
+      return 1;
+    }
     if (transcript.text) {
       log(transcript.text.trim());
       return 0;
@@ -78,9 +89,6 @@ export const show = async (options: ShowOptions): Promise<number> => {
     }
     return 1;
   }
-
-  const from = options.from ? parseTimecode(options.from) : 0;
-  const to = options.to ? parseTimecode(options.to) : Number.POSITIVE_INFINITY;
 
   // Overlap, not containment: a segment straddling the boundary is what the
   // caller asked to read, and dropping it silently loses the sentence they

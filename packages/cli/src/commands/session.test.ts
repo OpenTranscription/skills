@@ -2,7 +2,7 @@ import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { loadCredentials, saveCredential } from '../credentials.js';
 import { switchOrg, whoami } from './session.js';
@@ -38,6 +38,34 @@ describe('whoami', () => {
 
     expect(lines.find((l) => l.startsWith('*'))).toContain('Acme');
     expect(lines.find((l) => l.startsWith(' '))).toContain('Beta');
+  });
+});
+
+describe('with OT_API_KEY set', () => {
+  beforeEach(() => vi.stubEnv('OT_API_KEY', 'ot_env_key'));
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('whoami succeeds without a saved sign-in, and hides the key', async () => {
+    expect(await whoami({ configDir: dir, log })).toBe(0);
+    expect(lines.join('\n')).toContain('OT_API_KEY');
+    expect(lines.join('\n')).not.toContain('ot_env_key');
+  });
+
+  it('marks no saved workspace as the one in use', async () => {
+    await saveCredential(dir, 'org-a', cred('k1', 'Acme'));
+
+    await whoami({ configDir: dir, log });
+
+    expect(lines.join('\n')).toContain('Acme');
+    expect(lines.join('\n')).not.toContain('*');
+  });
+
+  it('switch says the new default is not what commands use', async () => {
+    await saveCredential(dir, 'org-a', cred('k1', 'Acme'));
+
+    await switchOrg('org-a', { configDir: dir, log });
+
+    expect(lines.at(-1)).toContain('OT_API_KEY');
   });
 });
 

@@ -2,11 +2,12 @@ import { mkdtemp, readFile, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   loadCredentials,
   MissingCredentialError,
+  resolveApiKey,
   resolveCredential,
   saveCredential,
 } from './credentials.js';
@@ -123,5 +124,57 @@ describe('resolveCredential', () => {
     const store = await loadCredentials(dir);
 
     expect(() => resolveCredential(store, {})).toThrow(/ot login/);
+  });
+});
+
+describe('OT_API_KEY', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  const resolve = async (orgId?: string) => {
+    const warnings: string[] = [];
+    const store = await loadCredentials(dir);
+    const key = resolveApiKey(store, { orgId }, (line) => warnings.push(line));
+    return { key, warnings };
+  };
+
+  it('is enough on its own, with the pasted newline removed', async () => {
+    vi.stubEnv('OT_API_KEY', 'ot_env\n');
+
+    expect(await resolve()).toEqual({ key: 'ot_env', warnings: [] });
+  });
+
+  it('beats the saved sign-in, and says so', async () => {
+    await saveCredential(dir, 'org-a', cred());
+    vi.stubEnv('OT_API_KEY', 'ot_env');
+
+    const { key, warnings } = await resolve();
+
+    expect(key).toBe('ot_env');
+    expect(warnings).toEqual([expect.stringContaining('OT_API_KEY')]);
+  });
+
+  it('gives way to --org, and never stands in for a missing one', async () => {
+    await saveCredential(dir, 'org-a', cred());
+    vi.stubEnv('OT_API_KEY', 'ot_env');
+
+    expect(await resolve('org-a')).toEqual({ key: 'ot_key_a', warnings: [] });
+    await expect(resolve('org-b')).rejects.toThrow(MissingCredentialError);
+  });
+
+  it('counts as unset when blank', async () => {
+    await saveCredential(dir, 'org-a', cred());
+    vi.stubEnv('OT_API_KEY', '  ');
+
+    expect((await resolve()).key).toBe('ot_key_a');
+  });
+
+  it('is refused without being printed when it cannot be a key', async () => {
+    vi.stubEnv('OT_API_KEY', 'ot_secret and more');
+
+    const error = await resolve().catch((e: unknown) => e as Error);
+
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message).toContain('OT_API_KEY');
+    expect((error as Error).message).not.toContain('ot_secret');
   });
 });

@@ -1,6 +1,7 @@
 import { openBrowser } from '../browser.js';
 import {
   defaultConfigDir,
+  ENV_KEY_NOTE,
   loadCredentials,
   saveCredential,
 } from '../credentials.js';
@@ -69,6 +70,8 @@ export const login = async (options: LoginOptions = {}): Promise<number> => {
   if (count > 1) {
     log(`  ${count} workspaces available. Use --org or \`ot switch\`.`);
   }
+
+  if (process.env.OT_API_KEY?.trim()) log(ENV_KEY_NOTE);
 
   return 0;
 };

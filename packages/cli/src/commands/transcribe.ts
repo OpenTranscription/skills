@@ -10,7 +10,7 @@ import {
 import {
   defaultConfigDir,
   loadCredentials,
-  resolveCredential,
+  resolveApiKey,
 } from '../credentials.js';
 import { apiBaseUrl } from '../env.js';
 import {
@@ -148,12 +148,12 @@ export const transcribe = async (
   const dir = options.configDir ?? defaultConfigDir();
 
   const store = await loadCredentials(dir);
-  const credential = resolveCredential(store, { orgId: options.orgId });
+  const apiKey = resolveApiKey(store, { orgId: options.orgId }, progress);
 
   const client =
     options.client ??
     new OpenTranscription({
-      apiKey: credential.apiKey,
+      apiKey,
       baseUrl: apiBaseUrl(),
     });
 

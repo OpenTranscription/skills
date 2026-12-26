@@ -7,7 +7,7 @@ import {
 import {
   defaultConfigDir,
   loadCredentials,
-  resolveCredential,
+  resolveApiKey,
 } from '../credentials.js';
 import { apiBaseUrl } from '../env.js';
 
@@ -40,7 +40,8 @@ const catalogClient = async (options: Io) => {
   const store = await loadCredentials(options.configDir ?? defaultConfigDir());
   try {
     return build(
-      resolveCredential(store, { orgId: options.orgId }).apiKey,
+      // Quiet: the catalogue is the same whichever key asks.
+      resolveApiKey(store, { orgId: options.orgId }, () => {}),
       options
     );
   } catch {
@@ -53,9 +54,8 @@ const authedClient = async (options: Io) => {
   if (options.client) return options.client;
 
   const store = await loadCredentials(options.configDir ?? defaultConfigDir());
-  const credential = resolveCredential(store, { orgId: options.orgId });
 
-  return build(credential.apiKey, options);
+  return build(resolveApiKey(store, { orgId: options.orgId }), options);
 };
 
 const perMinute = (model: CatalogModel): string => {

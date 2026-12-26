@@ -1,5 +1,5 @@
 import { ApiError, JobFailedError } from '@opentranscription/sdk';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { describeError } from './errorMessage.js';
 
@@ -107,6 +107,28 @@ describe('describeError', () => {
     expect(message).toContain('Could not reach OpenTranscription (ENOTFOUND)');
     expect(describeError(new TypeError('fetch failed'))).toContain(
       'network error'
+    );
+  });
+});
+
+describe('describeError with OT_API_KEY set', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('points a refused key at the variable, not at ot login', () => {
+    vi.stubEnv('OT_API_KEY', 'ot_env_key');
+
+    const text = describeError(new ApiError('Invalid API key', 401));
+
+    expect(text).toContain('OT_API_KEY');
+    expect(text).not.toContain('ot login');
+    expect(text).not.toContain('ot_env_key');
+  });
+});
+
+describe('describeError on a reply that was cut off', () => {
+  it('is reported as a connection problem', () => {
+    expect(describeError(new TypeError('terminated'))).toContain(
+      'Could not reach OpenTranscription'
     );
   });
 });

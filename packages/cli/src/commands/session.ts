@@ -1,6 +1,8 @@
 import {
   type CredentialStore,
   defaultConfigDir,
+  ENV_KEY_NOTE,
+  environmentKey,
   loadCredentials,
   setDefaultOrg,
 } from '../credentials.js';
@@ -15,17 +17,21 @@ export const whoami = async (options: Io = {}): Promise<number> => {
   const log = options.log ?? ((line: string) => console.log(line));
   const store = await loadCredentials(options.configDir ?? defaultConfigDir());
   const ids = Object.keys(store.orgs);
+  const usesEnvironment = environmentKey() !== undefined;
 
-  if (ids.length === 0) {
-    log('Not signed in. Run `ot login`.');
+  if (ids.length === 0 && !usesEnvironment) {
+    log('Not signed in. Run `ot login`, or set OT_API_KEY.');
     return 1;
   }
 
+  if (usesEnvironment) log(ENV_KEY_NOTE);
+
   for (const id of ids) {
-    const marker = id === store.defaultOrgId ? '*' : ' ';
+    const marker = id === store.defaultOrgId && !usesEnvironment ? '*' : ' ';
     log(`${marker} ${orgLabel(store, id)}  (${id})`);
   }
-  if (ids.length > 1) log('\n* default. Change it with `ot switch`.');
+  if (ids.length > 1 && !usesEnvironment)
+    log('\n* default. Change it with `ot switch`.');
 
   return 0;
 };
@@ -53,6 +59,7 @@ export const switchOrg = async (
 
   await setDefaultOrg(dir, orgId);
   log(`✓ Default workspace is now ${orgLabel(store, orgId)}.`);
+  if (process.env.OT_API_KEY?.trim()) log(ENV_KEY_NOTE);
 
   return 0;
 };

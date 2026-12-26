@@ -148,7 +148,9 @@ export const resolveCredential = (
 
   const ids = Object.keys(store.orgs);
   if (ids.length === 0) {
-    throw new MissingCredentialError('Not logged in. Run `ot login`.');
+    throw new MissingCredentialError(
+      'Not logged in. Run `ot login`, or set OT_API_KEY.'
+    );
   }
 
   if (ids.length === 1) return store.orgs[ids[0]!]!;
@@ -163,4 +165,41 @@ export const resolveCredential = (
   }
 
   return fallback;
+};
+
+/** Said wherever a saved sign-in exists but is not what commands will use. */
+export const ENV_KEY_NOTE =
+  'OT_API_KEY is set, so commands use that key unless you pass --org.';
+
+/** The key in `OT_API_KEY`, or `undefined` when it is unset or blank. */
+export const environmentKey = (): string | undefined => {
+  const key = process.env.OT_API_KEY?.trim();
+  if (!key) return undefined;
+  // Checked here because `fetch` rejects a malformed header by quoting it,
+  // which would print the key.
+  if (!/^[\x21-\x7e]+$/.test(key)) {
+    throw new Error(
+      'OT_API_KEY contains a space or another character that cannot be in a key. Copy it again.'
+    );
+  }
+  return key;
+};
+
+/**
+ * The key a command should use: `--org`, then `OT_API_KEY`, then the saved
+ * sign-in. `--org` never falls back to the variable, whose workspace is
+ * unknown here. Overriding a saved sign-in is said out loud (on stderr), since
+ * it can change which workspace pays.
+ */
+export const resolveApiKey = (
+  store: CredentialStore,
+  options: ResolveOptions,
+  warn: (line: string) => void = (line) => console.error(line)
+): string => {
+  const fromEnvironment = options.orgId ? undefined : environmentKey();
+  if (fromEnvironment === undefined) {
+    return resolveCredential(store, options).apiKey;
+  }
+  if (Object.keys(store.orgs).length > 0) warn(ENV_KEY_NOTE);
+  return fromEnvironment;
 };

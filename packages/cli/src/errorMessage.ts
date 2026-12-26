@@ -25,7 +25,11 @@ const paymentLines = (payment: PaymentDetails): string[] => {
  * the error is something else.
  */
 const networkFailure = (error: Error): string | undefined => {
-  if (!(error instanceof TypeError) || error.message !== 'fetch failed') {
+  // `terminated` is the same failure once the reply had started.
+  if (
+    !(error instanceof TypeError) ||
+    !['fetch failed', 'terminated'].includes(error.message)
+  ) {
     return undefined;
   }
   const code = (error.cause as { code?: unknown } | undefined)?.code;
@@ -47,6 +51,9 @@ export const describeError = (error: unknown): string => {
     return `The audio upload failed (HTTP ${error.status}). Nothing was charged. Run the command again.`;
   }
   if (error instanceof ApiError && error.status === 401) {
+    if (process.env.OT_API_KEY?.trim()) {
+      return `${error.message}. OT_API_KEY is set and is used unless you pass --org. Replace it, or unset it to use your saved sign-in.`;
+    }
     return `${error.message}. Run \`ot login\` to sign in again. If you use several workspaces, name the one to renew: \`ot login --org <id>\`.`;
   }
   if (

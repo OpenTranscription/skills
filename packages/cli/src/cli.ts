@@ -39,6 +39,9 @@ Usage
 Options
   -h, --help                   show this
   -v, --version                show the version
+
+Environment
+  OT_API_KEY                   use this key instead of the saved sign-in
 `;
 
 const options = {

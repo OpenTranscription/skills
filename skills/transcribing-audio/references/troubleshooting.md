@@ -50,14 +50,17 @@ Give the user that link: it opens the billing page, which needs them signed in
 on the web, and the CLI cannot top up.
 
 **"Could not reach OpenTranscription."**
-The network request failed. If `Transcribing... (job <id>)` was printed first,
+The network request failed. While waiting for a job, the CLI first keeps trying
+for about a minute. If `Transcribing... (job <id>)` was printed first,
 the upload worked and the job is still running. Do not transcribe the file
 again: run `ot show <id>` once the connection is back. If only `Uploading` was
 printed, run `ot jobs` first to check whether a job was created.
 
 **"API key has been revoked", "expired" or "Invalid API key."**
 The saved sign-in no longer works. Run `ot login` again, or
-`ot login --org <id>` to renew one of several workspaces.
+`ot login --org <id>` to renew one of several workspaces. If the message names
+`OT_API_KEY`, the refused key came from that variable instead: replace it, or
+unset it to use the saved sign-in.
 
 **The job failed.**
 The output includes a machine-readable code. `unsupported_audio` often means
@@ -101,6 +104,11 @@ works without a global install, at the cost of a slower start.
 The CLI talks to `https://opentranscription.io`. In a sandbox without outbound
 network, which includes some hosted agent environments, no amount of retrying
 will help. This is a tool for a terminal or an IDE.
+
+**"OT_API_KEY is set, so commands use that key unless you pass --org."**
+The variable takes priority over the saved sign-in, and its workspace is the one
+billed. Pass `--org <id>` to use a saved sign-in for one command, or unset the
+variable.
 
 **Pointing at a different API.**
 `OT_API_URL` overrides the endpoint and `OT_CONFIG_DIR` overrides where
