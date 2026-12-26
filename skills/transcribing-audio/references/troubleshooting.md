@@ -59,8 +59,8 @@ printed, run `ot jobs` first to check whether a job was created.
 **"API key has been revoked", "expired" or "Invalid API key."**
 The saved sign-in no longer works. Run `ot login` again, or
 `ot login --org <id>` to renew one of several workspaces. If the message names
-`OT_API_KEY`, the refused key came from that variable instead: replace it, or
-unset it to use the saved sign-in.
+`OT_API_KEY` and you did not pass `--org`, the refused key came from that
+variable instead: replace it, or unset it to use the saved sign-in.
 
 **The job failed.**
 The output includes a machine-readable code. `unsupported_audio` often means

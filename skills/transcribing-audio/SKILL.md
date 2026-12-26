@@ -32,7 +32,9 @@ ot whoami
 ```
 
 If it says "OT_API_KEY is set", a key comes from the environment: carry on.
-Never print that variable. If it says "Not signed in", run `ot login`. It prints a code and a URL and waits
+Never print that variable.
+
+If it says "Not signed in", run `ot login`. It prints a code and a URL and waits
 for the user to approve in a browser. **This needs a human.** Show them the code
 and the URL from the output and wait. Do not try to complete it yourself.
 
@@ -126,7 +128,8 @@ cases:
 
 - **not signed in** → `ot login`
 - **the message names `OT_API_KEY`** → that key was refused or is malformed; tell
-  the user, and do not print it or unset it yourself
+  the user, and do not print it or unset it yourself. If you passed `--org`, the
+  saved sign-in was refused instead → `ot login --org <id>`
 - **no credential for that workspace** → `ot login --org <id>`; never retry with
   a different workspace, the command refuses on purpose
 - **out of credits or free minutes** → give the user the printed `Add credits`
